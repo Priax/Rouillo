@@ -44,7 +44,7 @@ impl View {
 
     /// The whole view, from its top left corner.
     pub fn rect(self) -> Rect {
-        Rect::at(0.0, 0.0, self.w, self.h)
+        Rect::new(0.0, 0.0, self.w, self.h)
     }
 }
 

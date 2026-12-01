@@ -45,7 +45,7 @@ impl EditField {
 
         match self {
             Self::Bio => bio,
-            Self::Music => Rect::at(bio.x(), bio.y() + bio.h() + 44.0, bio.w(), 46.0),
+            Self::Music => Rect::new(bio.x(), bio.y() + bio.h() + 44.0, bio.w(), 46.0),
         }
     }
 }

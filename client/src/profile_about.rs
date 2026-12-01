@@ -82,7 +82,7 @@ pub fn draw_summary(draw: &mut Draw, stage: &Stage, fonts: &mut Fonts, summary: 
 /// Returns whether it was clicked.
 pub fn show_more_link(ui: &mut aero::ui::Ui<'_>, area: Rect) -> bool {
     let w = ui.cx.fonts.width(Face::Text, MORE, theme::size::BODY) + 8.0;
-    widgets::link(ui, "more", Rect::at(area.x() + area.w() - w, area.y() - 13.0, w, 26.0), MORE, true)
+    widgets::link(ui, "more", Rect::new(area.x() + area.w() - w, area.y() - 13.0, w, 26.0), MORE, true)
 }
 
 /// The whole bio and music over the profile. Returns whether it was dismissed.

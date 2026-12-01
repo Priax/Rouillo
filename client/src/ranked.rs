@@ -305,14 +305,14 @@ fn paint(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, state: &State) -> Option<Pres
         Search::Found { opponent, opponent_elo, deadline, accepted, .. } => {
             let total = f64::from(config::MATCH_ACCEPT_SECS);
             let left = (deadline - now_secs()).clamp(0.0, total);
-            let bar = Rect::at(cx - 200.0, cy + 48.0, 400.0, 10.0);
+            let bar = Rect::new(cx - 200.0, cy + 48.0, 400.0, 10.0);
             let urgency = if left < 3.0 { theme::DANGER } else { pal.accent };
             ui.cx.request_redraw();
 
             found(ui.draw, &mut ui.cx.fonts, opponent, *opponent_elo);
             ui.draw.rect(bar).radius(5.0).color(pal.surface);
             ui.draw
-                .rect(Rect::at(bar.x(), bar.y(), bar.w() * (left / total) as f32, bar.h()))
+                .rect(Rect::new(bar.x(), bar.y(), bar.w() * (left / total) as f32, bar.h()))
                 .radius(5.0)
                 .color(urgency);
             line(

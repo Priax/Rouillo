@@ -27,7 +27,7 @@ pub use modal::Modal;
 pub use pager::{page_count, Pager, PAGER_H};
 pub use panel::{action_row, card_body, card_height, panel_card, SettingsGrid, SettingsPanel, TILE_H};
 pub use status::Status;
-pub use stepper::Stepper;
+pub use stepper::StepperPlace;
 pub use triangles::Triangles;
 pub use view::{View, REFERENCE};
 

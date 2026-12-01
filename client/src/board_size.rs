@@ -79,12 +79,12 @@ impl Layout {
             x_end: origin.0 + (max_columns + frame + OVERHANG) * cell,
             y_end: origin.1 - (max_rows + frame + OVERHANG) * cell,
             columns: [
-                Rect::at(mid_x - GAP / 2.0 - BUTTON, below, BUTTON, BUTTON),
-                Rect::at(mid_x + GAP / 2.0, below, BUTTON, BUTTON),
+                Rect::new(mid_x - GAP / 2.0 - BUTTON, below, BUTTON, BUTTON),
+                Rect::new(mid_x + GAP / 2.0, below, BUTTON, BUTTON),
             ],
             rows: [
-                Rect::at(x0, mid_y + GAP / 2.0, BUTTON, BUTTON),
-                Rect::at(x0, mid_y - GAP / 2.0 - BUTTON, BUTTON, BUTTON),
+                Rect::new(x0, mid_y + GAP / 2.0, BUTTON, BUTTON),
+                Rect::new(x0, mid_y - GAP / 2.0 - BUTTON, BUTTON, BUTTON),
             ],
             standard: modal.body().bottom_strip(BUTTON).centered(260.0, BUTTON),
         }
@@ -98,7 +98,7 @@ impl Layout {
     /// The well's area on screen for `columns` by `rows` cells.
     fn well(&self, columns: u8, rows: u8) -> Rect {
         let (w, h) = (f32::from(columns) * self.cell, f32::from(rows) * self.cell);
-        Rect::at(self.origin.0, self.origin.1 - h, w, h)
+        Rect::new(self.origin.0, self.origin.1 - h, w, h)
     }
 }
 

@@ -166,7 +166,8 @@ pub fn show(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, state: &mut State, board: 
         for (i, e) in board.pager.shown(&board.top, list.per_page()) {
             let picture = gui.images.get_opt(e.avatar_url.as_deref());
             let mine = Some(e.user_id) == me;
-            if widgets::row(ui, gui, ("rank", &e.user_id), list.row(i), i) {
+            let name = format!("{}. {}", e.rank, e.username);
+            if widgets::row(ui, gui, ("rank", &e.user_id), list.row(i), (i, &name)) {
                 chosen = Some((e.user_id, e.username.clone()));
             }
             draw_row(ui.draw, &mut ui.cx.fonts, gui, list.row(i), e, mine, picture.as_ref());

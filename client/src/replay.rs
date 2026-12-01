@@ -56,7 +56,7 @@ pub fn set_favorite(match_id: impl std::fmt::Display, on: bool, token: String) -
 }
 
 fn keep_button(view: View) -> Rect {
-    Rect::at(view.w - 236.0, 56.0, 220.0, 44.0)
+    Rect::new(view.w - 236.0, 56.0, 220.0, 44.0)
 }
 
 /// The answer to keeping the replay; the click is in [`show_keep`].
@@ -255,7 +255,7 @@ fn controls(view: View) -> [Rect; 4] {
     let total = 4.0 * W + 3.0 * GAP;
     let (x, y) = ((view.w - total) / 2.0, view.h - H - 14.0);
 
-    std::array::from_fn(|i| Rect::at(x + i as f32 * (W + GAP), y, W, H))
+    std::array::from_fn(|i| Rect::new(x + i as f32 * (W + GAP), y, W, H))
 }
 
 /// The keys, and the replay's time; the clicks are in [`show`].

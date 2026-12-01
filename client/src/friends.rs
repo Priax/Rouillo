@@ -43,7 +43,7 @@ pub fn rows_for(view: View) -> usize {
 /// A column's card: three side by side, or stacked when upright.
 fn column_card(view: View, col: usize) -> Rect {
     let h = CARD_TITLE_H + 6.0 + (rows_for(view) + 1) as f32 * ROW_H + 10.0;
-    let band = Rect::at(0.0, COLUMNS_TOP, view.w, h);
+    let band = Rect::new(0.0, COLUMNS_TOP, view.w, h);
     if view.portrait() {
         return band.inset([0.0, 20.0, 0.0, 20.0]).nth_row(col, h, COL_GAP_UPRIGHT);
     }
@@ -93,7 +93,7 @@ fn search_box(view: View) -> Rect {
 
 fn results_card(view: View) -> Rect {
     let h = 16.0 + MAX_SEARCH_RESULTS as f32 * RESULT_ROW_H;
-    Rect::at(0.0, RESULTS_TOP, view.w, h).inset([0.0, 20.0, 0.0, 20.0]).max_width(840.0)
+    Rect::new(0.0, RESULTS_TOP, view.w, h).inset([0.0, 20.0, 0.0, 20.0]).max_width(840.0)
 }
 
 fn result_row(view: View, row: usize) -> Rect {
@@ -165,7 +165,7 @@ fn back_btn(view: View) -> Rect {
 
 fn refresh_btn(view: View) -> Rect {
     let back = back_btn(view);
-    Rect::at(back.x() + back.w() + 14.0, back.y(), 160.0, back.h())
+    Rect::new(back.x() + back.w() + 14.0, back.y(), 160.0, back.h())
 }
 
 pub fn enter_friends(state: &State) -> Transition {
@@ -608,7 +608,7 @@ fn show_col(
         let text_x = row.x() + 8.0 + AVATAR_ROOM;
 
         list_row(ui.draw, &pal, row, i);
-        if widgets::row(ui, gui, ("friend", col, &e.user_id), zone, i) {
+        if widgets::row(ui, gui, ("friend", col, &e.user_id), zone, (i, &e.username)) {
             clicks.profile = Some((e.user_id, e.username.clone()));
         }
         let fonts = &mut ui.cx.fonts;

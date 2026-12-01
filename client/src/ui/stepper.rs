@@ -13,40 +13,33 @@ const TILE_BUTTON: f32 = 40.0;
 const SWITCH_W: f32 = 60.0;
 const SWITCH_H: f32 = 32.0;
 
-/// A labelled value with a button on each side to step it, laid out from the
-/// point where the label ends and the controls begin.
+/// Where a labelled stepper goes, laid out from the point where its label ends and its controls begin: a button on
+/// each side of its value.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Stepper {
+pub struct StepperPlace {
     pub minus: Rect,
     pub plus: Rect,
 }
 
-impl Stepper {
+impl StepperPlace {
     pub fn at(x: f32, y: f32) -> Self {
-        let minus = Rect::at(x + LABEL_GAP, y, BUTTON, BUTTON);
-        let plus = Rect::at(minus.x() + BUTTON + VALUE_WIDTH, y, BUTTON, BUTTON);
+        let minus = Rect::new(x + LABEL_GAP, y, BUTTON, BUTTON);
+        let plus = Rect::new(minus.x() + BUTTON + VALUE_WIDTH, y, BUTTON, BUTTON);
         Self { minus, plus }
     }
 
-    /// A square button at each end of `band`.
-    pub fn across(band: Rect) -> Self {
-        Self {
-            minus: Rect::at(band.x(), band.y(), band.h(), band.h()),
-            plus: Rect::at(band.x() + band.w() - band.h(), band.y(), band.h(), band.h()),
-        }
+    /// The stepper, from its first button to its last: Aero's default theme puts a square button at each end.
+    pub fn area(self) -> Rect {
+        Rect::new(self.minus.x(), self.minus.y(), self.plus.x() + self.plus.w() - self.minus.x(), self.minus.h())
     }
 
-    /// The whole band under a tile's name, which a switch answers to.
+    /// The whole band under a tile's name, which a stepper or a switch fills.
     pub fn tile_band(tile: Rect) -> Rect {
-        Rect::at(tile.x(), tile.y() + TILE_LABEL_H, tile.w(), TILE_BUTTON)
+        Rect::new(tile.x(), tile.y() + TILE_LABEL_H, tile.w(), TILE_BUTTON)
     }
 
     fn label_x(self) -> f32 {
         self.minus.x() - LABEL_GAP
-    }
-
-    fn value_x(self) -> f32 {
-        (self.minus.x() + self.minus.w() + self.plus.x()) / 2.0
     }
 
     fn mid_y(self) -> f32 {
@@ -56,7 +49,7 @@ impl Stepper {
 
 /// A yes or no as a switch across the band under a tile's name, with what it says.
 pub(super) fn paint_switch(draw: &mut Draw, fonts: &mut Fonts, pal: &Palette, band: Rect, on: bool, visual: Visual) {
-    let track = Rect::at(band.x(), band.y() + (band.h() - SWITCH_H) / 2.0, SWITCH_W, SWITCH_H);
+    let track = Rect::new(band.x(), band.y() + (band.h() - SWITCH_H) / 2.0, SWITCH_W, SWITCH_H);
     let fill = match (visual.enabled, on) {
         (false, _) => pal.disabled,
         (true, true) => pal.accent,
@@ -75,20 +68,9 @@ pub(super) fn paint_switch(draw: &mut Draw, fonts: &mut Fonts, pal: &Palette, ba
         .color(theme::GOLD);
 }
 
-/// A stepper's label before it and its value between its buttons.
-pub(super) fn paint_labelled(
-    draw: &mut Draw,
-    fonts: &mut Fonts,
-    pal: &Palette,
-    s: Stepper,
-    (label, value): (&str, &str),
-) {
+/// A stepper's label, before it.
+pub(super) fn paint_label(draw: &mut Draw, fonts: &mut Fonts, pal: &Palette, s: StepperPlace, label: &str) {
     fonts.write(draw, Face::Text, label).right(s.label_x(), s.mid_y()).size(theme::size::EMPHASIS).color(pal.text_dim);
-    fonts
-        .write(draw, Face::Display, value)
-        .center(s.value_x(), s.mid_y())
-        .size(theme::size::EMPHASIS)
-        .color(theme::GOLD);
 }
 
 /// A settings tile's name, above its controls.
@@ -100,24 +82,16 @@ pub(super) fn tile_label(draw: &mut Draw, fonts: &mut Fonts, pal: &Palette, tile
         .color(pal.text_dim);
 }
 
-/// The value between a stepper's buttons, narrowed to fit between them.
-pub(super) fn paint_value(draw: &mut Draw, fonts: &mut Fonts, s: Stepper, value: &str) {
-    let room = s.plus.x() - (s.minus.x() + s.minus.w()) - 12.0;
-    let full = theme::size::EMPHASIS;
-    let size = full.min(full * room / fonts.width(Face::Display, value, full));
-    fonts.write(draw, Face::Display, value).center(s.value_x(), s.mid_y()).size(size).color(theme::GOLD);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn the_value_sits_midway_between_the_buttons() {
-        let s = Stepper::at(100.0, 0.0);
-        let left_gap = s.value_x() - (s.minus.x() + s.minus.w());
-        let right_gap = s.plus.x() - s.value_x();
-        assert!((left_gap - right_gap).abs() < 1e-3);
-        assert!(s.label_x() < s.minus.x());
+    fn the_label_comes_before_the_stepper_whose_buttons_are_square_at_its_ends() {
+        let s = StepperPlace::at(100.0, 0.0);
+        let area = s.area();
+        assert!(s.label_x() < area.x());
+        assert_eq!((area.x(), area.x() + area.w()), (s.minus.x(), s.plus.x() + s.plus.w()));
+        assert_eq!((s.minus.w(), s.minus.h()), (area.h(), area.h()));
     }
 }

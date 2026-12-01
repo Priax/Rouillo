@@ -24,7 +24,7 @@ fn layout(view: View) -> [(Button, Rect); 7] {
     let (w, h) = view.size();
     let low = h - MARGIN - SIZE;
     let high = low - SIZE - GAP;
-    let at = |x: f32, y: f32| Rect::at(x, y, SIZE, SIZE);
+    let at = |x: f32, y: f32| Rect::new(x, y, SIZE, SIZE);
     [
         (Button::Act(Action::Left), at(MARGIN, high)),
         (Button::Act(Action::Right), at(MARGIN + 2.0 * (SIZE + GAP), high)),
@@ -32,7 +32,7 @@ fn layout(view: View) -> [(Button, Rect); 7] {
         (Button::Act(Action::RotateCcw), at(w - MARGIN - 3.0 * SIZE - 2.0 * GAP, high)),
         (Button::Act(Action::RotateCw), at(w - MARGIN - SIZE, high)),
         (Button::Act(Action::HardDrop), at(w - MARGIN - 2.0 * SIZE - GAP, low)),
-        (Button::Pause, Rect::at(w - MARGIN - 96.0, MARGIN, 96.0, 72.0)),
+        (Button::Pause, Rect::new(w - MARGIN - 96.0, MARGIN, 96.0, 72.0)),
     ]
 }
 
@@ -132,7 +132,7 @@ fn icon(draw: &mut Draw, action: Action, cx: f32, cy: f32, r: f32, color: Color)
 /// turn instead.
 pub fn draw_turn_hint(draw: &mut Draw, fonts: &mut Fonts, view: View) {
     let (w, h) = view.size();
-    draw.rect(Rect::at(0.0, 0.0, w, h)).color(Color::srgb(0.07, 0.07, 0.09));
+    draw.rect(Rect::new(0.0, 0.0, w, h)).color(Color::srgb(0.07, 0.07, 0.09));
     fonts
         .write(draw, Face::Display, "Tournez votre téléphone")
         .center(w / 2.0, h / 2.0)

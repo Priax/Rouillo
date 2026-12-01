@@ -48,7 +48,7 @@ const LINE_H: f32 = 25.0;
 
 /// The tabbed card and the demo card: side by side, or the demo below.
 fn cards(view: View) -> (Rect, Rect) {
-    let area = Rect::at(0.0, theme::HEADER_H + 20.0, view.w, view.h).inset([0.0, 20.0, 0.0, 20.0]);
+    let area = Rect::new(0.0, theme::HEADER_H + 20.0, view.w, view.h).inset([0.0, 20.0, 0.0, 20.0]);
 
     if view.portrait() {
         let [info, demo] = area.rows(20.0, [px(INFO_H_UPRIGHT), px(DEMO_H)]);
@@ -95,9 +95,9 @@ pub fn update(tick: &Tick, help: &mut HelpView) -> Transition {
 
 /// A small game controller, drawn in front of a pad button's name.
 fn pad_icon(draw: &mut Draw, (x, cy): (f32, f32), color: Color, hole: Color) {
-    draw.rect(Rect::at(x, cy - 8.0, 26.0, 16.0)).radius(7.0).color(color);
-    draw.rect(Rect::at(x + 5.0, cy - 1.0, 7.0, 2.0)).color(hole);
-    draw.rect(Rect::at(x + 7.5, cy - 3.5, 2.0, 7.0)).color(hole);
+    draw.rect(Rect::new(x, cy - 8.0, 26.0, 16.0)).radius(7.0).color(color);
+    draw.rect(Rect::new(x + 5.0, cy - 1.0, 7.0, 2.0)).color(hole);
+    draw.rect(Rect::new(x + 7.5, cy - 3.5, 2.0, 7.0)).color(hole);
     draw.circle(vec2(x + 19.0, cy - 2.0), 1.8).color(hole);
     draw.circle(vec2(x + 21.5, cy + 2.0), 1.8).color(hole);
 }
@@ -109,8 +109,8 @@ fn chip(draw: &mut Draw, stage: &Stage, fonts: &mut Fonts, (x, cy): (f32, f32), 
     let icon = if pad { 32.0 } else { 0.0 };
     let w = fonts.width(Face::Text, label, size) + 24.0 + icon;
 
-    draw.rect(Rect::at(x, cy - CHIP_H / 2.0, w, CHIP_H)).radius(8.0).color(pal.surface_alt);
-    draw.rect(Rect::at(x, cy - CHIP_H / 2.0, w, CHIP_H)).radius(8.0).stroke(pal.border, 1.5);
+    draw.rect(Rect::new(x, cy - CHIP_H / 2.0, w, CHIP_H)).radius(8.0).color(pal.surface_alt);
+    draw.rect(Rect::new(x, cy - CHIP_H / 2.0, w, CHIP_H)).radius(8.0).stroke(pal.border, 1.5);
     if pad {
         pad_icon(draw, (x + 12.0, cy), theme::GOLD, pal.surface_alt);
     }
@@ -188,10 +188,10 @@ fn show_demo(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, card: Rect, demo: &Demo, 
     let title = demo.title();
     let title = ui.cx.fonts.fit(Face::Display, &title, theme::size::LABEL, card.w() - 110.0);
     let board = if demo.rival.is_some() {
-        Rect::at(card.x() + 20.0, card.y() + 44.0, card.w() - 40.0, game_draw::BOARD_H)
+        Rect::new(card.x() + 20.0, card.y() + 44.0, card.w() - 40.0, game_draw::BOARD_H)
     } else {
         let x = card.x() + (card.w() - game_draw::BOARD_W) / 2.0;
-        Rect::at(x, card.y() + 44.0, game_draw::BOARD_W, game_draw::BOARD_H)
+        Rect::new(x, card.y() + 44.0, game_draw::BOARD_W, game_draw::BOARD_H)
     };
     let [previous, next] = lesson_arrows(card);
 
@@ -217,7 +217,7 @@ fn show_demo(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, card: Rect, demo: &Demo, 
         let lines = ui.cx.fonts.wrap(Face::Text, text, theme::size::BODY, board.w() - 28.0);
         let h = lines.len() as f32 * LINE_H + 24.0;
         let (boards, scale) = game_draw::demo_boards(demo, board);
-        let bubble = Rect::at(boards.x() + 6.0, boards.y() + 50.0 * scale, boards.w() - 12.0, h);
+        let bubble = Rect::new(boards.x() + 6.0, boards.y() + 50.0 * scale, boards.w() - 12.0, h);
 
         ui.draw.rect(bubble).radius(10.0).color(Color::BLACK.with_alpha(0.78));
         for (i, line) in lines.iter().enumerate() {

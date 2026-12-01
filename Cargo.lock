@@ -135,7 +135,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 [[package]]
 name = "aero"
 version = "0.1.0"
-source = "git+ssh://git@github.com/Priax/aero.git?rev=c080bb2bf8abec42d0e55652722ac213f6f8deeb#c080bb2bf8abec42d0e55652722ac213f6f8deeb"
+source = "git+ssh://git@github.com/Priax/aero.git?rev=4c407e064db69ce1c8cf19c22e20148e43f67235#4c407e064db69ce1c8cf19c22e20148e43f67235"
 dependencies = [
  "accesskit",
  "accesskit_winit",

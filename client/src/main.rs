@@ -125,7 +125,7 @@ fn bind_typed(root: &mut Root, event: &Event) {
 fn game_chat_area(view: ui::View, touch: bool) -> Rect {
     let (w, h) = (380.0, 230.0);
     let y = if touch { 110.0 } else { view.h - h - 20.0 };
-    Rect::at(20.0, y, w, h)
+    Rect::new(20.0, y, w, h)
 }
 
 /// Whether the player may type in a game: a spectator always, a player only
@@ -194,7 +194,7 @@ fn pad_direction(pads: &Pads) -> Option<(f32, f32)> {
 }
 
 fn banner_buttons(ww: f32, wh: f32) -> (Rect, Rect) {
-    let band = Rect::at(0.0, wh - BANNER_H, ww, BANNER_H).inset([15.0, 30.0, 15.0, 0.0]);
+    let band = Rect::new(0.0, wh - BANNER_H, ww, BANNER_H).inset([15.0, 30.0, 15.0, 0.0]);
     let [accept, decline] = band.right_strip(240.0).columns(10.0, [px(120.0), px(110.0)]);
 
     (accept, decline)
@@ -363,7 +363,7 @@ fn show_invitation(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, state: &mut State) 
 
     let pal = gui.stage.palette();
     let (ww, wh) = gui.stage.view().size();
-    let band = Rect::at(0.0, wh - BANNER_H, ww, BANNER_H);
+    let band = Rect::new(0.0, wh - BANNER_H, ww, BANNER_H);
     let msg = format!("{from} vous invite dans \"{room_name}\"");
     let (accept_btn, decline_btn) = banner_buttons(ww, wh);
 
@@ -489,7 +489,7 @@ fn draw_too_old_banner(draw: &mut Draw, fonts: &mut ui::Fonts, gui: &Gui, state:
 fn draw_warning_banner(draw: &mut Draw, stage: &ui::Stage, fonts: &mut ui::Fonts, text: &str) {
     let ww = stage.view().w;
 
-    ui::banner(draw, Rect::at(0.0, 0.0, ww, MAINTENANCE_H), theme::WARNING_BANNER, theme::WARNING, ui::Edge::Bottom);
+    ui::banner(draw, Rect::new(0.0, 0.0, ww, MAINTENANCE_H), theme::WARNING_BANNER, theme::WARNING, ui::Edge::Bottom);
     fonts
         .write(draw, Face::Text, text)
         .center(ww / 2.0, MAINTENANCE_H / 2.0)
@@ -511,7 +511,7 @@ fn draw_reconnect_banner(ui: &mut aero::ui::Ui<'_>, gui: &Gui, state: &State, sc
     let msg = format!("Reconnexion{dots} (tentative {attempts}, {secs_left:.0}s restantes)");
 
     let (draw, fonts) = (&mut *ui.draw, &mut ui.cx.fonts);
-    ui::banner(draw, Rect::at(0.0, 0.0, ww, 46.0), theme::WARNING_BANNER, theme::WARNING, ui::Edge::Bottom);
+    ui::banner(draw, Rect::new(0.0, 0.0, ww, 46.0), theme::WARNING_BANNER, theme::WARNING, ui::Edge::Bottom);
     fonts.write(draw, Face::Text, &msg).center(ww / 2.0, 22.0).size(theme::size::LABEL).color(theme::WARNING_TEXT);
 }
 

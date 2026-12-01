@@ -100,14 +100,14 @@ impl GameLayout {
         let offset_y = (win_h - board_h - (HEADER_H + FOOTER_H) * scale) / 2.0 + HEADER_H * scale;
         let sidebar_x =
             if rivals == 1 { start_x + board_w + (VERSUS_GAP - COLUMN_W) / 2.0 } else { start_x + board_w + SIDE_GAP };
-        let mine = Rect::at(start_x, offset_y, board_w, board_h);
+        let mine = Rect::new(start_x, offset_y, board_w, board_h);
 
         let (thumbs, thumb_scale) = if rivals > 1 {
             let left_x = mine.x() - column;
             let right_x = sidebar_x + COLUMN_W;
             let h = win_h - ARENA_TOP - EDGE;
-            let left = Rect::at(EDGE, ARENA_TOP, left_x - 2.0 * EDGE, h);
-            let right = Rect::at(right_x + EDGE, ARENA_TOP, win_w - right_x - 2.0 * EDGE, h);
+            let left = Rect::new(EDGE, ARENA_TOP, left_x - 2.0 * EDGE, h);
+            let right = Rect::new(right_x + EDGE, ARENA_TOP, win_w - right_x - 2.0 * EDGE, h);
 
             let on_left = rivals.div_ceil(2);
             let framed = (natural.0 + 2.0 * FRAME_PAD, natural.1 + 2.0 * FRAME_PAD);
@@ -126,7 +126,7 @@ impl GameLayout {
             win_w,
             win_h,
             mine,
-            theirs: Rect::at(start_x + board_w + VERSUS_GAP, offset_y, board_w, board_h),
+            theirs: Rect::new(start_x + board_w + VERSUS_GAP, offset_y, board_w, board_h),
             sidebar_x,
             scale,
             thumbs,
@@ -147,13 +147,13 @@ impl GameLayout {
         let y = self.top() + 2.0 * LABEL_H + PANEL_H + STAT_GAP;
         std::array::from_fn(|i| {
             let y = y + i as f32 * (STRATEGY_H + STRATEGY_GAP);
-            Rect::at(self.left_column_x(), y, COLUMN_W, STRATEGY_H)
+            Rect::new(self.left_column_x(), y, COLUMN_W, STRATEGY_H)
         })
     }
 
     fn thumb_frame(&self, i: usize) -> Option<Rect> {
         let pad = FRAME_PAD * self.thumb_scale;
-        self.thumbs.get(i).map(|a| Rect::at(a.x() - pad, a.y() - pad, a.w() + 2.0 * pad, a.h() + 2.0 * pad))
+        self.thumbs.get(i).map(|a| Rect::new(a.x() - pad, a.y() - pad, a.w() + 2.0 * pad, a.h() + 2.0 * pad))
     }
 }
 
@@ -183,7 +183,7 @@ fn grid_place(area: Rect, n: usize, cols: usize, scale: f32, (bw, bh): (f32, f32
             let (col, row) = ((i % cols) as f32, (i / cols) as f32);
             let x = x0 + col * (cell_w + THUMB_GAP) + pad;
             let y = y0 + row * (cell_h + THUMB_GAP) + THUMB_LABEL + pad;
-            Rect::at(x, y, bw * scale, bh * scale)
+            Rect::new(x, y, bw * scale, bh * scale)
         })
         .collect()
 }
@@ -400,7 +400,7 @@ fn draw_watchers(draw: &mut Draw, pal: &Palette, fonts: &mut Fonts, hud: Hud, wi
     let (cx, cy) = (win_w - 70.0, 34.0);
     let eye = (cx - 18.0, cy);
 
-    draw.rect(Rect::at(cx - 46.0, cy - 18.0, 92.0, 36.0)).radius(18.0).color(Color::BLACK.with_alpha(0.45));
+    draw.rect(Rect::new(cx - 46.0, cy - 18.0, 92.0, 36.0)).radius(18.0).color(Color::BLACK.with_alpha(0.45));
     draw.ellipse(Vec2::from(eye), vec2(15.0, 9.0)).color(pal.text);
     draw.circle(vec2(eye.0, eye.1), 5.5).color(Color::BLACK);
     draw.circle(vec2(eye.0 + 1.8, eye.1 - 1.8), 1.8).color(pal.text);
@@ -498,7 +498,7 @@ fn draw_arena(
         let piece = Piece { offset, satellite: rival.turn.satellite() };
         let attacks_me = !session.spectating() && rival.player.target == Some(session.my_slot) && !rival.out();
         let ring = |draw: &mut Draw, grow: f32, color: Color| {
-            draw.rect(Rect::at(frame.x() - grow, frame.y() - grow, frame.w() + 2.0 * grow, frame.h() + 2.0 * grow))
+            draw.rect(Rect::new(frame.x() - grow, frame.y() - grow, frame.w() + 2.0 * grow, frame.h() + 2.0 * grow))
                 .radius(18.0 * scale + grow)
                 .stroke(color, 3.0);
         };
@@ -591,11 +591,13 @@ pub fn out_row(view: View) -> Rect {
 }
 
 fn framed(area: Rect) -> Rect {
-    Rect::at(area.x() - FRAME_PAD, area.y() - FRAME_PAD, area.w() + 2.0 * FRAME_PAD, area.h() + 2.0 * FRAME_PAD)
+    Rect::new(area.x() - FRAME_PAD, area.y() - FRAME_PAD, area.w() + 2.0 * FRAME_PAD, area.h() + 2.0 * FRAME_PAD)
 }
 
 fn panel(draw: &mut Draw, rect: Rect) {
-    draw.rect(Rect::at(rect.x(), rect.y() + 3.0, rect.w(), rect.h())).radius(10.0).color(Color::BLACK.with_alpha(0.25));
+    draw.rect(Rect::new(rect.x(), rect.y() + 3.0, rect.w(), rect.h()))
+        .radius(10.0)
+        .color(Color::BLACK.with_alpha(0.25));
     draw.rect(rect).radius(10.0).color(game::PANEL);
     draw.rect(rect).radius(10.0).stroke(game::FRAME_INNER, 2.0);
 }
@@ -606,7 +608,7 @@ fn label(draw: &mut Draw, pal: &Palette, fonts: &mut Fonts, text: &str, (x, y): 
 
 fn draw_stats(draw: &mut Draw, pal: &Palette, fonts: &mut Fonts, (x, mut y): (f32, f32), stats: &[(&str, String)]) {
     for (name, value) in stats {
-        let rect = Rect::at(x, y + LABEL_H, COLUMN_W, PANEL_H);
+        let rect = Rect::new(x, y + LABEL_H, COLUMN_W, PANEL_H);
 
         label(draw, pal, fonts, name, (x, y));
         panel(draw, rect);
@@ -651,7 +653,7 @@ fn scaled(draw: &mut Draw, screen: Rect, scale: f32, f: impl FnOnce(&mut Draw, R
     draw.push_transform(
         Affine2::from_translation(vec2(screen.x(), screen.y())) * Affine2::from_scale(vec2(scale, scale)),
     );
-    f(draw, Rect::at(0.0, 0.0, screen.w() / scale, screen.h() / scale));
+    f(draw, Rect::new(0.0, 0.0, screen.w() / scale, screen.h() / scale));
     draw.pop_transform();
 }
 
@@ -659,7 +661,7 @@ fn scaled(draw: &mut Draw, screen: Rect, scale: f32, f: impl FnOnce(&mut Draw, R
 fn draw_header(draw: &mut Draw, fonts: &mut Fonts, header: Header, board: &Board, area: Rect, time: f32) {
     let Header { name, color, nuisance } = header;
     let frame = framed(area);
-    let tray = Rect::at(frame.x(), area.y() - config::CELL_SIZE - TRAY_H - 6.0, frame.w(), TRAY_H);
+    let tray = Rect::new(frame.x(), area.y() - config::CELL_SIZE - TRAY_H - 6.0, frame.w(), TRAY_H);
     let name = fonts.fit(Face::Display, name, theme::size::HEADING, frame.w() - 8.0);
     let icons = Nuisance::tray(nuisance, board.width());
     let cy = tray.y() + tray.h() / 2.0;
@@ -698,7 +700,7 @@ fn draw_sidebar(
 ) {
     let me = &session.predicted_board;
     let (x, top) = (layout.sidebar_x, layout.top());
-    let next = Rect::at(x, top + LABEL_H, COLUMN_W, 2.0 * config::CELL_SIZE + 50.0);
+    let next = Rect::new(x, top + LABEL_H, COLUMN_W, 2.0 * config::CELL_SIZE + 50.0);
     let first_y = next.y() + (next.h() - 2.0 * config::CELL_SIZE) / 2.0;
     let pair = |draw: &mut Draw, (cx, y): (f32, f32), (axis, sat): (PuyoType, PuyoType), scale: f32, id: usize| {
         let step = config::CELL_SIZE * scale;
@@ -732,7 +734,7 @@ fn draw_lock_meter(draw: &mut Draw, me: &Board, area: Rect) {
     let ratio = (1.0 - used).max(0.0);
     let color = if used > 0.75 { theme::DANGER } else { theme::WARNING };
 
-    draw.rect(Rect::at(area.x(), area.y() + area.h() + 3.0, area.w() * ratio, 4.0)).radius(2.0).color(color);
+    draw.rect(Rect::new(area.x(), area.y() + area.h() + 3.0, area.w() * ratio, 4.0)).radius(2.0).color(color);
 }
 
 fn shadowed(draw: &mut Draw, fonts: &mut Fonts, text: &str, (x, y): (f32, f32), size: f32, color: Color) {
@@ -763,7 +765,7 @@ fn draw_overlay(
         Overlay::Paused | Overlay::QuitMenu | Overlay::Out => theme::SCRIM_LIGHT,
     };
 
-    draw.rect(Rect::at(0.0, 0.0, layout.win_w, layout.win_h)).color(scrim);
+    draw.rect(Rect::new(0.0, 0.0, layout.win_w, layout.win_h)).color(scrim);
 
     if let (Overlay::GameOver { i_lost, draw: tie }, Some(series)) = (overlay, hud.series()) {
         let (title, color) = match series.over {
@@ -872,8 +874,8 @@ fn draw_debug(draw: &mut Draw, fonts: &mut Fonts, session: &GameSession, win_h: 
 
 pub fn exit_rows(view: View, with_back: bool) -> (Rect, Rect) {
     let top = view.h / 2.0 + 90.0;
-    let first = Rect::at(0.0, top, view.w, EXIT_ROW_H);
-    let second = Rect::at(0.0, top + EXIT_ROW_H, view.w, EXIT_ROW_H);
+    let first = Rect::new(0.0, top, view.w, EXIT_ROW_H);
+    let second = Rect::new(0.0, top + EXIT_ROW_H, view.w, EXIT_ROW_H);
 
     if with_back {
         (second, first)
@@ -925,21 +927,21 @@ fn draw_well(draw: &mut Draw, area: Rect, board: &Board, danger: bool, time: f32
     let edge =
         if danger { theme::mix(game::FRAME, theme::DANGER, 0.5 + 0.5 * (time * 6.0).sin()) } else { game::FRAME };
 
-    draw.rect(Rect::at(frame.x(), frame.y() + 5.0, frame.w(), frame.h()))
+    draw.rect(Rect::new(frame.x(), frame.y() + 5.0, frame.w(), frame.h()))
         .radius(18.0)
         .color(Color::BLACK.with_alpha(0.35));
     draw.rect(frame).radius(18.0).color(edge);
-    draw.rect(Rect::at(frame.x() + 4.0, frame.y() + 4.0, frame.w() - 8.0, frame.h() - 8.0))
+    draw.rect(Rect::new(frame.x() + 4.0, frame.y() + 4.0, frame.w() - 8.0, frame.h() - 8.0))
         .radius(14.0)
         .color(game::FRAME_INNER);
-    draw.rect(Rect::at(area.x() - 2.0, area.y() - 2.0, area.w() + 4.0, area.h() + 4.0)).radius(10.0).color(game::WELL);
+    draw.rect(Rect::new(area.x() - 2.0, area.y() - 2.0, area.w() + 4.0, area.h() + 4.0)).radius(10.0).color(game::WELL);
 
     let cell = config::CELL_SIZE;
     let cols = board.width();
     let rows = board.height() - config::VISIBLE_ROW_OFFSET;
 
     for c in (1..cols).step_by(2) {
-        draw.rect(Rect::at(area.x() + c as f32 * cell, area.y(), cell, area.h())).color(game::WELL_LANE);
+        draw.rect(Rect::new(area.x() + c as f32 * cell, area.y(), cell, area.h())).color(game::WELL_LANE);
     }
     for r in 0..rows {
         for c in 0..cols {
@@ -1152,7 +1154,7 @@ pub fn draw_demo(draw: &mut Draw, fonts: &mut Fonts, demo: &crate::demo::Demo, a
     for (i, ((board, turn, chain), name)) in players.into_iter().zip(names).enumerate() {
         let x = area.x() + i as f32 * (BOARD_W * scale + DUEL_GAP);
         let piece = Piece { offset: (fall_step(board), 0.0), satellite: turn.satellite() };
-        let screen = Rect::at(x, y, BOARD_W * scale, BOARD_H * scale);
+        let screen = Rect::new(x, y, BOARD_W * scale, BOARD_H * scale);
 
         fonts
             .write(draw, Face::Display, name)
@@ -1175,7 +1177,7 @@ pub fn demo_boards(demo: &crate::demo::Demo, area: Rect) -> (Rect, f32) {
 
     let scale = (area.w() - DUEL_GAP) / (2.0 * BOARD_W);
     let h = BOARD_H * scale;
-    (Rect::at(area.x(), area.y() + (area.h() - h) / 2.0, area.w(), h), scale)
+    (Rect::new(area.x(), area.y() + (area.h() - h) / 2.0, area.w(), h), scale)
 }
 
 fn draw_chain_anim(draw: &mut Draw, fonts: &mut Fonts, chain_display: Option<(u32, f32)>, board: Rect) {

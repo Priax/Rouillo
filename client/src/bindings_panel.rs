@@ -44,7 +44,7 @@ fn cell(view: View, row: usize, slot: Slot) -> Rect {
 
 pub fn reset_btn(view: View) -> Rect {
     let back = Frame::of(view).back;
-    Rect::at(back.x() + back.w() + 20.0, back.y(), 260.0, back.h())
+    Rect::new(back.x() + back.w() + 20.0, back.y(), 260.0, back.h())
 }
 
 impl BindingsPanel {

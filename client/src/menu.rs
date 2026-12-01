@@ -1,5 +1,6 @@
 use aero::geom::Color;
 use aero::math::vec2;
+use aero::widgets::Stepper;
 
 use crate::nav::Transition;
 use crate::state::{AuthForm, Screen, Settings, State};
@@ -77,16 +78,16 @@ fn menu_top(view: View, rows: usize) -> f32 {
 /// The menu's rows, stacked with no gap under the title.
 fn menu_rows(view: View, items: &'static [MenuItem]) -> impl Iterator<Item = (MenuItem, Rect)> {
     let top = menu_top(view, items.len());
-    items.iter().enumerate().map(move |(i, &item)| (item, Rect::at(0.0, top, view.w, 0.0).nth_row(i, ROW_H, 0.0)))
+    items.iter().enumerate().map(move |(i, &item)| (item, Rect::new(0.0, top, view.w, 0.0).nth_row(i, ROW_H, 0.0)))
 }
 
 fn avatar_rect(ww: f32) -> Rect {
-    Rect::at(ww - 70.0 - AVATAR / 2.0, 70.0 - AVATAR / 2.0, AVATAR, AVATAR)
+    Rect::new(ww - 70.0 - AVATAR / 2.0, 70.0 - AVATAR / 2.0, AVATAR, AVATAR)
 }
 
 fn outdated_btn(ww: f32) -> Rect {
     let avatar = avatar_rect(ww);
-    Rect::at(0.0, avatar.y(), avatar.x() - 20.0, avatar.h()).right_strip(190.0).middle(50.0)
+    Rect::new(0.0, avatar.y(), avatar.x() - 20.0, avatar.h()).right_strip(190.0).middle(50.0)
 }
 
 /// What a menu does with the keys and the gamepad; its clicks are in [`show_menu`].
@@ -177,11 +178,11 @@ pub fn show_menu(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, state: &mut State, pl
             crate::update::apply();
         }
         if let Some((text, done)) = crate::update::progress() {
-            let bar = Rect::at(btn.x(), btn.y() + btn.h() + 10.0, btn.w(), 6.0);
+            let bar = Rect::new(btn.x(), btn.y() + btn.h() + 10.0, btn.w(), 6.0);
             let y = btn.y() + btn.h() + if done.is_some() { 30.0 } else { 18.0 };
             if let Some(done) = done {
                 ui.draw.rect(bar).radius(3.0).color(pal.text_dim.with_alpha(0.3));
-                ui.draw.rect(Rect::at(bar.x(), bar.y(), bar.w() * done, bar.h())).radius(3.0).color(pal.title);
+                ui.draw.rect(Rect::new(bar.x(), bar.y(), bar.w() * done, bar.h())).radius(3.0).color(pal.title);
             }
             ui.cx
                 .fonts
@@ -265,11 +266,15 @@ pub fn show_settings(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, state: &mut State
     gui.stage.page_header(ui, "Paramètres");
     panel.draw(ui.draw, &pal, &mut ui.cx.fonts, "Contrôles");
     let before = state.settings;
+    let ms = |seconds: f64| format!("{:.0} ms", seconds * 1000.0);
     for i in 0..Settings::COUNT {
-        let value = format!("{:.0} ms", state.settings.value(i) * 1000.0);
-        let step = widgets::stepper(ui, gui, ("setting", i), panel.stepper(i), (Settings::label(i), &value));
-        if step != 0 && !state.bindings_panel.capturing() {
-            state.settings.adjust(i, step);
+        let (min, max, step) = Settings::bounds(i);
+        let stepper = Stepper::new(min.into(), max.into()).step(step.into()).format(&ms);
+        let mut value = f64::from(state.settings.value(i));
+        let place = (panel.stepper(i), Settings::label(i));
+        let changed = widgets::stepper(ui, gui, ("setting", i), place, stepper, &mut value);
+        if changed && !state.bindings_panel.capturing() {
+            state.settings.set(i, value as f32);
         }
     }
     if state.settings != before {

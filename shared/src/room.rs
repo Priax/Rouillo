@@ -17,6 +17,12 @@ pub const fn own_team(seat: u8) -> u8 {
 /// The board sizes a room may pick, hidden row aside.
 pub const BOARD_COLUMNS: RangeInclusive<u8> = 4..=10;
 pub const BOARD_ROWS: RangeInclusive<u8> = 8..=16;
+/// The levels a room may start at.
+pub const STARTING_LEVELS: RangeInclusive<u32> = 1..=15;
+/// How many colors of puyos a room may play with.
+pub const COLORS: RangeInclusive<u32> = 4..=5;
+/// How many players a room may hold.
+pub const ROOM_PLAYERS: RangeInclusive<u8> = 2..=MAX_ROOM_PLAYERS;
 
 #[derive(Serialize, Deserialize, Encode, Decode, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PausePolicy {
@@ -26,7 +32,7 @@ pub enum PausePolicy {
 }
 
 impl PausePolicy {
-    const ALL: [Self; 3] = [Self::Everyone, Self::HostOnly, Self::Nobody];
+    pub const ALL: [Self; 3] = [Self::Everyone, Self::HostOnly, Self::Nobody];
 
     pub fn allows(self, is_host: bool) -> bool {
         match self {
@@ -92,14 +98,18 @@ impl RoomSettings {
         let rules = &mut self.rules;
         match setting {
             RoomSetting::StartingLevel => {
-                rules.starting_level = rules.starting_level.saturating_add_signed(dir).clamp(1, 15);
+                let levels = STARTING_LEVELS;
+                rules.starting_level =
+                    rules.starting_level.saturating_add_signed(dir).clamp(*levels.start(), *levels.end());
             }
-            RoomSetting::Colors => rules.colors = rules.colors.saturating_add_signed(dir).clamp(4, 5),
+            RoomSetting::Colors => {
+                rules.colors = rules.colors.saturating_add_signed(dir).clamp(*COLORS.start(), *COLORS.end())
+            }
             RoomSetting::Columns => rules.columns = step_clamped(rules.columns, dir, BOARD_COLUMNS),
             RoomSetting::Rows => rules.rows = step_clamped(rules.rows, dir, BOARD_ROWS),
             RoomSetting::FriendsOnly => self.friends_only = !self.friends_only,
             RoomSetting::Pause => self.pause = self.pause.step(dir),
-            RoomSetting::MaxPlayers => self.max_players = step_clamped(self.max_players, dir, 2..=MAX_ROOM_PLAYERS),
+            RoomSetting::MaxPlayers => self.max_players = step_clamped(self.max_players, dir, ROOM_PLAYERS),
         }
     }
 }

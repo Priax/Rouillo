@@ -10,12 +10,12 @@ use aero::image::Image;
 use aero::math::vec2;
 use aero::text::TextStyle;
 use aero::ui::{Response, Role, Sense, Ui};
-use aero::widgets::{control, Button, Link, Tab};
+use aero::widgets::{control, Button, Link, Stepper, Tab};
 
 use super::button::paint_icon;
 use super::controls::paint_row;
-use super::stepper::{paint_labelled, paint_switch, paint_value, tile_label};
-use super::{bar, portrait, Face, Gui, Icon, Label, Modal, Persona, Rect, Stepper};
+use super::stepper::{paint_label, paint_switch, tile_label};
+use super::{bar, portrait, Face, Gui, Icon, Label, Modal, Persona, Rect, StepperPlace};
 use crate::theme;
 
 fn sounds(response: Response) -> Response {
@@ -66,9 +66,10 @@ pub fn menu_bar(ui: &mut Ui<'_>, gui: &mut Gui, row: Rect, (label, color): (&str
     sounds(response).clicked
 }
 
-/// A list row that lights up under the pointer; the caller draws what it holds. Returns whether it was clicked.
-pub fn row(ui: &mut Ui<'_>, gui: &Gui, key: impl Hash, rect: Rect, index: usize) -> bool {
-    let (response, visual) = control(ui, key, rect, true, Role::Button, "");
+/// A list row that lights up under the pointer, `name` for screen readers; the caller draws what it holds. Returns
+/// whether it was clicked.
+pub fn row(ui: &mut Ui<'_>, gui: &Gui, key: impl Hash, rect: Rect, (index, name): (usize, &str)) -> bool {
+    let (response, visual) = control(ui, key, rect, true, Role::Button, name);
     paint_row(ui.draw, &gui.stage.palette(), rect, index, visual);
     sounds(response).clicked
 }
@@ -83,48 +84,103 @@ pub fn avatar(ui: &mut Ui<'_>, gui: &mut Gui, rect: Rect, name: &str, picture: O
     sounds(response).clicked
 }
 
-/// A labelled value with a button on each side to step it. Returns the step asked: -1, 1, or 0.
-pub fn stepper(ui: &mut Ui<'_>, gui: &mut Gui, key: impl Hash + Copy, s: Stepper, (label, value): (&str, &str)) -> i32 {
-    paint_labelled(ui.draw, &mut ui.cx.fonts, &gui.stage.palette(), s, (label, value));
-    let less = button(ui, (key, "minus"), s.minus, Icon::Minus, true);
-    let more = button(ui, (key, "plus"), s.plus, Icon::Plus, true);
-    i32::from(more) - i32::from(less)
+/// One of `count` values a stepper picks: the one at `at`, the text of each, and whether a step past the last comes
+/// back to the first.
+#[derive(Clone, Copy)]
+pub struct Pick<'a> {
+    pub at: usize,
+    pub count: usize,
+    pub text: &'a dyn Fn(usize) -> String,
+    pub wrap: bool,
 }
 
-/// A value between a minus and a plus button across `band`, the buttons only when `editable`. Returns the step
-/// asked: -1, 1, or 0.
-pub fn stepper_band(ui: &mut Ui<'_>, key: impl Hash + Copy, band: Rect, value: &str, editable: bool) -> i32 {
-    let s = Stepper::across(band);
-    paint_value(ui.draw, &mut ui.cx.fonts, s, value);
-    if !editable {
-        return 0;
+impl<'a> Pick<'a> {
+    /// One of `options`, the one equal to `current`, going round.
+    pub fn cycling<T: PartialEq>(options: &[T], current: &T, text: &'a dyn Fn(usize) -> String) -> Self {
+        let at = options.iter().position(|o| o == current).unwrap_or(0);
+        Self { at, count: options.len(), text, wrap: true }
     }
-    let less = button(ui, (key, "minus"), s.minus, Icon::Minus, true);
-    let more = button(ui, (key, "plus"), s.plus, Icon::Plus, true);
-    i32::from(more) - i32::from(less)
+
+    /// The signed number of steps from the value at `at` to `to`; going round, the shorter way.
+    pub fn steps_to(self, to: usize) -> i32 {
+        let (n, delta) = (self.count as i32, to as i32 - self.at as i32);
+        if self.wrap && n > 0 {
+            (delta + n / 2).rem_euclid(n) - n / 2
+        } else {
+            delta
+        }
+    }
 }
 
-/// A settings tile: its name, then its value between the buttons that step it. Returns the step asked.
+/// Shows `stepper` in `area` with the game's sounds: one when the pointer comes on it, another when it steps. Returns
+/// whether `value` changed.
+fn spin(ui: &mut Ui<'_>, key: impl Hash, area: Rect, stepper: Stepper<'_>, value: &mut f64) -> bool {
+    let shown = stepper.show(ui, key, area, value);
+    if shown.response.entered {
+        crate::audio::play_ui_hover();
+    }
+    if shown.changed {
+        crate::audio::play_ui_click();
+    }
+    shown.changed
+}
+
+/// A labelled number with a button on each side to step it, `stepper` giving its range, step and text. Returns whether
+/// `value` changed.
+pub fn stepper(
+    ui: &mut Ui<'_>,
+    gui: &mut Gui,
+    key: impl Hash,
+    (place, label): (StepperPlace, &str),
+    stepper: Stepper<'_>,
+    value: &mut f64,
+) -> bool {
+    paint_label(ui.draw, &mut ui.cx.fonts, &gui.stage.palette(), place, label);
+    spin(ui, key, place.area(), stepper.name(label), value)
+}
+
+/// `pick`'s value between a minus and a plus button across `band`, `name` for screen readers. Unless `editable`, it is
+/// greyed out and only its value shows. Returns the value picked this frame, if another.
+pub fn stepper_band(
+    ui: &mut Ui<'_>,
+    key: impl Hash,
+    band: Rect,
+    name: &str,
+    pick: Pick<'_>,
+    editable: bool,
+) -> Option<usize> {
+    // The stepper's values are whole numbers from 0, the options' places.
+    let text = |v: f64| (pick.text)(v as usize);
+    let last = pick.count.saturating_sub(1) as f64;
+    let stepper = Stepper::new(0.0, last).wrap(pick.wrap).name(name).format(&text).enabled(editable);
+    let mut value = pick.at as f64;
+    spin(ui, key, band, stepper, &mut value).then_some(value as usize)
+}
+
+/// A settings tile: its name, then its value between the buttons that step it. Returns the value picked, if another.
 pub fn stepper_tile(
     ui: &mut Ui<'_>,
     gui: &mut Gui,
-    key: impl Hash + Copy,
+    key: impl Hash,
     tile: Rect,
-    (label, value): (&str, &str),
+    (label, pick): (&str, Pick<'_>),
     editable: bool,
-) -> i32 {
+) -> Option<usize> {
     tile_label(ui.draw, &mut ui.cx.fonts, &gui.stage.palette(), tile, label);
-    stepper_band(ui, key, Stepper::tile_band(tile), value, editable)
+    stepper_band(ui, key, StepperPlace::tile_band(tile), label, pick, editable)
 }
 
-/// A settings tile whose value is a button, for a setting changed somewhere else. Returns whether it was clicked.
+/// A settings tile whose value is a button, for a setting changed somewhere else; screen readers hear its name, then
+/// its value. Returns whether it was clicked.
 pub fn button_tile(ui: &mut Ui<'_>, gui: &mut Gui, key: impl Hash, tile: Rect, (label, value): (&str, &str)) -> bool {
     tile_label(ui.draw, &mut ui.cx.fonts, &gui.stage.palette(), tile, label);
-    button(ui, key, Stepper::tile_band(tile), value, true)
+    let response = Button::new(value).show(ui, key, StepperPlace::tile_band(tile));
+    ui.describe(response.id, Role::Button, format!("{label}: {value}"), None);
+    sounds(response).clicked
 }
 
-/// A settings tile for a yes or no: its name, then a switch that flips when clicked, if `editable`. Returns whether it
-/// was clicked.
+/// A settings tile for a yes or no: its name, then a switch that flips when clicked or by Space, if `editable`.
+/// Returns whether it was clicked.
 pub fn switch_tile(
     ui: &mut Ui<'_>,
     gui: &mut Gui,
@@ -135,8 +191,10 @@ pub fn switch_tile(
 ) -> bool {
     let pal = gui.stage.palette();
     tile_label(ui.draw, &mut ui.cx.fonts, &pal, tile, label);
-    let band = Stepper::tile_band(tile);
-    let (response, visual) = control(ui, key, band, editable, Role::Button, label);
+    let band = StepperPlace::tile_band(tile);
+    // A checkbox for screen readers, which tell whether it is on: Space flips it, as the APG's checkbox pattern asks.
+    let (response, visual) = control(ui, key, band, editable, Role::CheckBox, label);
+    ui.describe_selected(response.id, on);
     paint_switch(ui.draw, &mut ui.cx.fonts, &pal, band, on, visual);
     sounds(response).clicked
 }
@@ -207,4 +265,20 @@ pub fn focus_field(ui: &mut Ui<'_>, key: impl Hash) {
     let id = ui.id(key);
     ui.focus(id);
     let _ = ui.take_keyboard(id);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Pick;
+
+    #[test]
+    fn a_pick_counts_the_steps_to_a_value_the_short_way_round_when_it_wraps() {
+        let text = |k: usize| k.to_string();
+        let clamped = Pick { at: 0, count: 15, text: &text, wrap: false };
+        assert_eq!(clamped.steps_to(14), 14, "End: every step up");
+        let round = Pick::cycling(&["Tous", "Hôte", "Personne"], &"Personne", &text);
+        assert_eq!(round.steps_to(0), 1, "past the last, the first: one step up");
+        assert_eq!(round.steps_to(1), -1);
+        assert_eq!(Pick { at: 0, ..round }.steps_to(2), -1, "before the first, the last: one step down");
+    }
 }

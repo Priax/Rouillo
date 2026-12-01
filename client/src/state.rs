@@ -255,13 +255,16 @@ impl Settings {
         self.0[i]
     }
 
-    fn set(&mut self, i: usize, value: f32) {
+    /// The lowest and highest value of setting `i`, and how far a step moves it.
+    pub const fn bounds(i: usize) -> (f32, f32, f32) {
         let (min, max) = SETTINGS[i].range;
-        self.0[i] = value.clamp(min, max);
+        (min, max, SETTINGS[i].step)
     }
 
-    pub fn adjust(&mut self, i: usize, dir: i32) {
-        self.set(i, self.0[i] + dir as f32 * SETTINGS[i].step);
+    /// Sets setting `i`, kept within its range.
+    pub fn set(&mut self, i: usize, value: f32) {
+        let (min, max) = SETTINGS[i].range;
+        self.0[i] = value.clamp(min, max);
     }
 
     pub fn load() -> Self {
@@ -716,8 +719,8 @@ mod settings_tests {
     #[test]
     fn saved_settings_come_back_and_bad_ones_are_kept_in_range() {
         let mut settings = Settings::default();
-        settings.adjust(0, 3);
-        settings.adjust(1, -1);
+        settings.set(0, settings.das_delay() + 3.0 * SETTINGS[0].step);
+        settings.set(1, settings.das_speed() - SETTINGS[1].step);
         settings.save();
         assert_eq!(Settings::load(), settings);
 

@@ -29,7 +29,7 @@ impl Stage {
 
     /// The header band along the top of a page, with its title.
     pub fn page_header(&self, ui: &mut aero::ui::Ui<'_>, title: &str) {
-        self.header_band(ui, Rect::at(0.0, 0.0, self.view().w, theme::HEADER_H));
+        self.header_band(ui, Rect::new(0.0, 0.0, self.view().w, theme::HEADER_H));
         ui.cx
             .fonts
             .write(ui.draw, Face::Display, title)
@@ -53,7 +53,7 @@ impl Stage {
             color: pal.accent.with_alpha(0.08),
         };
         triangles.draw_clipped(draw, rect, self.time(), Some(&rect.corners().map(Into::into)));
-        draw.rect(Rect::at(rect.x(), rect.y() + rect.h() - 2.0, rect.w(), 2.0)).color(pal.accent);
+        draw.rect(Rect::new(rect.x(), rect.y() + rect.h() - 2.0, rect.w(), 2.0)).color(pal.accent);
     }
 }
 

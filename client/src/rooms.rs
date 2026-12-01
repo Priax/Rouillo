@@ -4,13 +4,17 @@ use aero::geom::Color;
 use aero::input::KeyCode;
 use aero::ui::Sense;
 use shared::api::Uuid;
-use shared::{config, ClientMessage, LobbyInfo, PausePolicy, RoomInfo, RoomSetting, RoomSettings};
+use shared::{
+    config, ClientMessage, LobbyInfo, PausePolicy, RoomInfo, RoomSetting, RoomSettings, BOARD_COLUMNS, BOARD_ROWS,
+    COLORS, ROOM_PLAYERS, STARTING_LEVELS,
+};
 
 use crate::connection::Connection;
 use crate::cpu_seat::{self, CpuSeat};
 use crate::nav::Transition;
 use crate::state::{Invite, Network, Room, Screen, State};
 use crate::tick::Tick;
+use crate::ui::widgets::Pick;
 use crate::ui::{
     self, list_row, px, widgets, Face, Fonts, Frame, Gui, Icon, ListCard, Modal, Pill, Rect, SettingsGrid, Typeset,
     View, FILL, PAGER_H,
@@ -89,7 +93,8 @@ pub fn show_browser(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, state: &mut State)
     let mut chosen = None;
     for (i, room) in shown_rooms(view, state) {
         let row = room_list(view).row(i);
-        if widgets::row(ui, gui, ("room", room.id), row, i) {
+        let name = format!("{}, {} sur {} joueurs", room.name, room.players, room.max);
+        if widgets::row(ui, gui, ("room", room.id), row, (i, &name)) {
             chosen = Some((room.id, watch_only(room)));
         }
         draw_room_row(ui.draw, &mut ui.cx.fonts, gui, row, room);
@@ -171,7 +176,7 @@ fn draw_room_row(draw: &mut Draw, fonts: &mut Fonts, gui: &mut Gui, row: Rect, r
 }
 
 fn entry_card(w: f32, h: f32) -> Rect {
-    Rect::at(0.0, 0.0, w, h).centered(560.0, 300.0)
+    Rect::new(0.0, 0.0, w, h).centered(560.0, 300.0)
 }
 
 fn entry_box(w: f32, h: f32) -> Rect {
@@ -320,6 +325,39 @@ pub fn setting_value(settings: &RoomSettings, setting: RoomSetting) -> String {
     }
 }
 
+/// Where `which` stands among the values it can take: its place, how many there are, and whether a step past the last
+/// comes back to the first.
+pub fn setting_place(settings: &RoomSettings, which: RoomSetting) -> (usize, usize, bool) {
+    let rules = &settings.rules;
+    let within =
+        |value: u32, (low, high): (u32, u32)| (value.saturating_sub(low) as usize, (high - low + 1) as usize, false);
+    let small = |range: std::ops::RangeInclusive<u8>| (u32::from(*range.start()), u32::from(*range.end()));
+    let wide = |range: std::ops::RangeInclusive<u32>| (*range.start(), *range.end());
+    match which {
+        RoomSetting::StartingLevel => within(rules.starting_level, wide(STARTING_LEVELS)),
+        RoomSetting::Colors => within(rules.colors, wide(COLORS)),
+        RoomSetting::Columns => within(rules.columns.into(), small(BOARD_COLUMNS)),
+        RoomSetting::Rows => within(rules.rows.into(), small(BOARD_ROWS)),
+        RoomSetting::MaxPlayers => within(settings.max_players.into(), small(ROOM_PLAYERS)),
+        RoomSetting::FriendsOnly => (usize::from(settings.friends_only), 2, false),
+        RoomSetting::Pause => {
+            let at = PausePolicy::ALL.iter().position(|&p| p == settings.pause).unwrap_or(0);
+            (at, PausePolicy::ALL.len(), true)
+        }
+    }
+}
+
+/// The settings with `which` at place `at` of [`setting_place`], to show what that value would read.
+pub fn setting_at(settings: &RoomSettings, which: RoomSetting, at: usize) -> RoomSettings {
+    let mut settings = *settings;
+    let (from, _, _) = setting_place(&settings, which);
+    let steps = at as i32 - from as i32;
+    for _ in 0..steps.unsigned_abs() {
+        settings.adjust(which, steps.signum());
+    }
+    settings
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tile {
     Setting(RoomSetting),
@@ -368,7 +406,7 @@ fn lobby_leave(view: View) -> Rect {
 /// The players' card, left of the settings as the chat is right of them.
 fn lobby_players(view: View) -> Rect {
     let card = lobby_panel(view).card;
-    let beside = Rect::at(0.0, card.y(), card.x(), card.h()).inset([0.0, 24.0, 0.0, 24.0]);
+    let beside = Rect::new(0.0, card.y(), card.x(), card.h()).inset([0.0, 24.0, 0.0, 24.0]);
     beside.right_strip(beside.w().min(460.0))
 }
 
@@ -423,7 +461,7 @@ impl PlayerList {
     fn scroll_buttons(&self) -> [Rect; 2] {
         let band = self.title.inset([0.0, 12.0, 0.0, 0.0]).middle(SCROLL_BUTTON);
         let down = band.right_strip(SCROLL_BUTTON);
-        [Rect::at(down.x() - SCROLL_BUTTON - 6.0, down.y(), SCROLL_BUTTON, SCROLL_BUTTON), down]
+        [Rect::new(down.x() - SCROLL_BUTTON - 6.0, down.y(), SCROLL_BUTTON, SCROLL_BUTTON), down]
     }
 
     /// The first row after scrolling by `dir` rows.
@@ -459,9 +497,13 @@ fn team_picker(info: &LobbyInfo) -> Option<usize> {
 }
 
 /// Solo, then each team in turn, then Solo again, the other way for `dir` < 0.
+/// The teams a player may pick, none first.
+pub fn team_options() -> Vec<Option<u8>> {
+    std::iter::once(None).chain((1..=shared::MAX_TEAMS).map(Some)).collect()
+}
+
 pub fn step_team(team: Option<u8>, dir: i32) -> Option<u8> {
-    let teams: Vec<_> = std::iter::once(None).chain((1..=shared::MAX_TEAMS).map(Some)).collect();
-    ui::cycle(&teams, team, dir)
+    ui::cycle(&team_options(), team, dir)
 }
 
 pub fn team_look(team: Option<u8>, pal: &theme::Palette) -> (&'static str, Color) {
@@ -528,7 +570,7 @@ fn show_players(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, info: &LobbyInfo, firs
 
         let clickable = picker == Some(i) || edits_cpus(info) && cpu_seat_at(info, i).is_some();
         if clickable {
-            if widgets::row(ui, gui, ("player", i), row, i) {
+            if widgets::row(ui, gui, ("player", i), row, (i, &info.names[i])) {
                 clicked = Some(PlayersClick::Row(i));
             }
         } else {
@@ -551,7 +593,7 @@ fn show_players(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, info: &LobbyInfo, firs
 
 fn lobby_chat(view: View) -> Rect {
     let card = lobby_panel(view).card;
-    let beside = Rect::at(0.0, card.y(), view.w, card.h()).inset([0.0, 24.0, 0.0, card.x() + card.w() + 24.0]);
+    let beside = Rect::new(0.0, card.y(), view.w, card.h()).inset([0.0, 24.0, 0.0, card.x() + card.w() + 24.0]);
     beside.left_strip(beside.w().min(460.0))
 }
 
@@ -697,10 +739,11 @@ fn show_tiles(
                 setting = Some((which, 1));
             }
         } else {
-            let value = setting_value(&info.settings, which);
-            let step = widgets::stepper_tile(ui, gui, ("setting", label), rect, (label, &value), editable);
-            if step != 0 {
-                setting = Some((which, step));
+            let (at, count, wrap) = setting_place(&info.settings, which);
+            let text = |k: usize| setting_value(&setting_at(&info.settings, which, k), which);
+            let pick = Pick { at, count, text: &text, wrap };
+            if let Some(to) = widgets::stepper_tile(ui, gui, ("setting", label), rect, (label, pick), editable) {
+                setting = Some((which, pick.steps_to(to)));
             }
         }
     }
@@ -781,8 +824,11 @@ pub fn show_lobby(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, state: &mut State) -
         Some(PlayersClick::AddCpu) => conn.send(&ClientMessage::AddCpu),
         None if sizing => room.sizing = true,
         None if setting.is_some() && editable => {
-            if let Some((setting, dir)) = setting {
-                conn.send(&ClientMessage::SetRoomSetting { setting, dir });
+            // The server moves a setting one step per message: Home or End on a stepper sends several.
+            if let Some((setting, steps)) = setting {
+                for _ in 0..steps.unsigned_abs() {
+                    conn.send(&ClientMessage::SetRoomSetting { setting, dir: steps.signum() });
+                }
             }
         }
         None if launch => {
@@ -839,7 +885,7 @@ fn draw_lobby_header(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, info: &LobbyInfo)
         pills.push(Pill::small(&watchers, pal.text_dim));
     }
 
-    gui.stage.header_band(ui, Rect::at(0.0, 0.0, view.w, theme::HEADER_H));
+    gui.stage.header_band(ui, Rect::new(0.0, 0.0, view.w, theme::HEADER_H));
     let (draw, fonts) = (&mut *ui.draw, &mut ui.cx.fonts);
     let pills_start = ui::pills_ending_at(draw, fonts, &pills, view.w - 60.0, mid);
     let name = fonts.fit(Face::Display, &info.name, theme::size::TITLE, pills_start - 30.0 - 60.0);

@@ -1,9 +1,10 @@
 use shared::cpu::{Difficulty, Style};
 use shared::ClientMessage;
 
-use crate::rooms::{step_team, team_look};
+use crate::rooms::{team_look, team_options};
 use crate::theme;
 use crate::tick::Tick;
+use crate::ui::widgets::Pick;
 use crate::ui::{self, widgets, Gui, Modal, Rect, View};
 
 const CARD_W: f32 = 520.0;
@@ -44,19 +45,32 @@ impl CpuSeat {
         ["Difficulté", "Personnage", "Équipe"][i]
     }
 
+    /// Tile `i`'s value: its place among those it can take, and how many there are. Each goes round.
+    fn place(self, i: usize) -> (usize, usize) {
+        let teams = team_options();
+        let at = |found: Option<usize>| found.unwrap_or(0);
+        match i {
+            0 => (at(Difficulty::ALL.iter().position(|&d| d == self.difficulty)), Difficulty::ALL.len()),
+            1 => (at(Style::ALL.iter().position(|&s| s == self.style)), Style::ALL.len()),
+            _ => (at(teams.iter().position(|&t| t == self.team)), teams.len()),
+        }
+    }
+
+    /// The seat with tile `i` at place `k` of [`CpuSeat::place`].
+    fn with(self, i: usize, k: usize) -> Self {
+        match i {
+            0 => Self { difficulty: Difficulty::ALL[k], ..self },
+            1 => Self { style: Style::ALL[k], ..self },
+            _ => Self { team: team_options()[k], ..self },
+        }
+    }
+
+    /// Tile `i`'s text.
     fn value(self, i: usize, pal: &theme::Palette) -> &'static str {
         match i {
             0 => self.difficulty.label(),
             1 => self.style.character(),
             _ => team_look(self.team, pal).0,
-        }
-    }
-
-    fn stepped(self, i: usize, dir: i32) -> Self {
-        match i {
-            0 => Self { difficulty: ui::cycle(&Difficulty::ALL, self.difficulty, dir), ..self },
-            1 => Self { style: ui::cycle(&Style::ALL, self.style, dir), ..self },
-            _ => Self { team: step_team(self.team, dir), ..self },
         }
     }
 
@@ -77,16 +91,12 @@ pub fn show(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, seat: CpuSeat) -> Option<A
         let pal = gui.stage.palette();
         let mut action = None;
         for i in 0..TILES {
-            let step = widgets::stepper_tile(
-                ui,
-                gui,
-                ("cpu", i),
-                tile(modal, i),
-                (CpuSeat::label(i), seat.value(i, &pal)),
-                true,
-            );
-            if step != 0 {
-                action = Some(Action::Send(seat.stepped(i, step).message()));
+            let (at, count) = seat.place(i);
+            let text = |k: usize| seat.with(i, k).value(i, &pal).to_owned();
+            let pick = Pick { at, count, text: &text, wrap: true };
+            let picked = widgets::stepper_tile(ui, gui, ("cpu", i), tile(modal, i), (CpuSeat::label(i), pick), true);
+            if let Some(k) = picked {
+                action = Some(Action::Send(seat.with(i, k).message()));
             }
         }
         if widgets::button(ui, "remove cpu", remove_button(modal), "Retirer", true) {

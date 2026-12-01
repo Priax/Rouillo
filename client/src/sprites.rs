@@ -184,7 +184,7 @@ pub fn bridge(draw: &mut Draw, p: &Puyo, joint: Joint, cell: f32, layer: Layer) 
         Joint::Right => ((cx, cy - thick / 2.0 + dy), (cell, w)),
         Joint::Down => ((cx - w / 2.0, cy + dy), (w, cell)),
     };
-    draw.rect(Rect::at(pos.0, pos.1, size.0, size.1)).color(color.with_alpha(p.alpha));
+    draw.rect(Rect::new(pos.0, pos.1, size.0, size.1)).color(color.with_alpha(p.alpha));
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -245,11 +245,11 @@ pub fn nuisance_icon(
         Nuisance::Big => blob(draw, (cx, cy), unit * 0.95),
         Nuisance::Rock => {
             let (w, h) = (unit * 1.6, unit * 1.3);
-            draw.rect(Rect::at(cx - w / 2.0, cy - h / 2.0 + unit * 0.1, w, h))
+            draw.rect(Rect::new(cx - w / 2.0, cy - h / 2.0 + unit * 0.1, w, h))
                 .radius(unit * 0.35)
                 .color(lit(shade(tint)));
-            draw.rect(Rect::at(cx - w / 2.0, cy - h / 2.0, w, h * 0.92)).radius(unit * 0.35).color(lit(tint));
-            draw.rect(Rect::at(cx - w * 0.3, cy - h * 0.32, w * 0.3, h * 0.14))
+            draw.rect(Rect::new(cx - w / 2.0, cy - h / 2.0, w, h * 0.92)).radius(unit * 0.35).color(lit(tint));
+            draw.rect(Rect::new(cx - w * 0.3, cy - h * 0.32, w * 0.3, h * 0.14))
                 .radius(unit * 0.07)
                 .color(Color::WHITE.with_alpha(0.35));
         }

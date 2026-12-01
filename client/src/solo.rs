@@ -7,6 +7,7 @@ use crate::draw::Hud;
 use crate::nav::Transition;
 use crate::state::{GameSession, Input, Player, Rival, Screen, State};
 use crate::tick::Tick;
+use crate::ui::widgets::Pick;
 use crate::ui::{self, px, widgets, Face, Frame, Gui, Icon, Pill, Rect, Size, Typeset, View, FILL};
 use crate::{board_size, http, logic, rooms, theme};
 
@@ -58,6 +59,12 @@ const PILOT_ROW: usize = 0;
 const PILOT_STYLE_ROW: usize = 1;
 const SIZE_ROW: usize = 2;
 const LEVEL_ROW: usize = 3;
+const COLORS_ROW: usize = 4;
+
+/// Who plays the player's board: the player, or a CPU of each difficulty.
+fn pilot_options() -> Vec<Option<Difficulty>> {
+    std::iter::once(None).chain(Difficulty::ALL.map(Some)).collect()
+}
 
 fn pilot_name(pilot: Option<Difficulty>) -> String {
     pilot.map_or_else(|| "Joueur".to_owned(), |d| format!("IA {}", d.label()))
@@ -88,8 +95,7 @@ impl SoloSettings {
     fn adjust(&mut self, i: usize, dir: i32) {
         match i {
             PILOT_ROW => {
-                let options: Vec<_> = std::iter::once(None).chain(Difficulty::ALL.map(Some)).collect();
-                self.pilot = ui::cycle(&options, self.pilot, dir);
+                self.pilot = ui::cycle(&pilot_options(), self.pilot, dir);
             }
             PILOT_STYLE_ROW if self.pilot.is_some() => self.pilot_style = ui::cycle(&Style::ALL, self.pilot_style, dir),
             PILOT_STYLE_ROW | SIZE_ROW => {}
@@ -124,6 +130,38 @@ impl SoloSettings {
     }
 
     /// Whether row `i` may be changed now: the pilot's character only with a pilot.
+    /// Where row `i`'s value stands among those it can take, as [`rooms::setting_place`] says.
+    fn place(&self, i: usize) -> (usize, usize, bool) {
+        match i {
+            PILOT_ROW => {
+                let at = pilot_options().iter().position(|&p| p == self.pilot).unwrap_or(0);
+                (at, pilot_options().len(), true)
+            }
+            PILOT_STYLE_ROW if self.pilot.is_some() => {
+                (Style::ALL.iter().position(|&s| s == self.pilot_style).unwrap_or(0), Style::ALL.len(), true)
+            }
+            PILOT_STYLE_ROW | SIZE_ROW => (0, 1, false),
+            LEVEL_ROW => rooms::setting_place(&self.room, RoomSetting::StartingLevel),
+            _ => rooms::setting_place(&self.room, RoomSetting::Colors),
+        }
+    }
+
+    /// The text of row `i` with its value at place `at`.
+    fn text_at(&self, i: usize, at: usize) -> String {
+        match i {
+            PILOT_ROW => pilot_name(pilot_options()[at]),
+            PILOT_STYLE_ROW if self.pilot.is_some() => Style::ALL[at].character().to_owned(),
+            LEVEL_ROW => rooms::setting_value(
+                &rooms::setting_at(&self.room, RoomSetting::StartingLevel, at),
+                RoomSetting::StartingLevel,
+            ),
+            COLORS_ROW => {
+                rooms::setting_value(&rooms::setting_at(&self.room, RoomSetting::Colors, at), RoomSetting::Colors)
+            }
+            _ => self.value(i),
+        }
+    }
+
     fn editable(&self, i: usize) -> bool {
         i != PILOT_STYLE_ROW || self.pilot.is_some()
     }
@@ -499,9 +537,15 @@ pub fn show_setup(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, state: &mut State) -
         if i == SIZE_ROW {
             sizing = widgets::button_tile(ui, gui, ("game", i), tile, (label, &value));
         } else {
-            let step = widgets::stepper_tile(ui, gui, ("game", i), tile, (label, &value), settings.editable(i));
-            if step != 0 {
-                settings.adjust(i, step);
+            let (at, count, wrap) = settings.place(i);
+            let text = |k: usize| settings.text_at(i, k);
+            let pick = Pick { at, count, text: &text, wrap };
+            let picked = widgets::stepper_tile(ui, gui, ("game", i), tile, (label, pick), settings.editable(i));
+            if let Some(to) = picked {
+                let steps = pick.steps_to(to);
+                for _ in 0..steps.unsigned_abs() {
+                    settings.adjust(i, steps.signum());
+                }
             }
         }
     }
@@ -518,12 +562,22 @@ pub fn show_setup(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, state: &mut State) -
             .center(x, y)
             .size(theme::size::EMPHASIS)
             .color(pal.text_dim);
-        for (part, (band, value)) in
-            [(row.difficulty, difficulty.label()), (row.style, style.character())].into_iter().enumerate()
-        {
-            let step = widgets::stepper_band(ui, ("foe", i, part), band, value, true);
-            if step != 0 {
-                settings.adjust_opponent(i, part, step);
+        let difficulties = |k: usize| Difficulty::ALL[k].label().to_owned();
+        let styles = |k: usize| Style::ALL[k].character().to_owned();
+        let parts = [
+            (
+                row.difficulty,
+                format!("Difficulté de l'adversaire {}", i + 1),
+                Pick::cycling(&Difficulty::ALL, &difficulty, &difficulties),
+            ),
+            (row.style, format!("Personnage de l'adversaire {}", i + 1), Pick::cycling(&Style::ALL, &style, &styles)),
+        ];
+        for (part, (band, name, pick)) in parts.into_iter().enumerate() {
+            if let Some(to) = widgets::stepper_band(ui, ("foe", i, part), band, &name, pick, true) {
+                let steps = pick.steps_to(to);
+                for _ in 0..steps.unsigned_abs() {
+                    settings.adjust_opponent(i, part, steps.signum());
+                }
             }
         }
         if widgets::button(ui, ("remove", i), row.remove, Icon::Close, true) {

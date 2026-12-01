@@ -39,7 +39,7 @@ pub(super) fn paint(
         speed: 0.15,
         color: Color::WHITE.with_alpha(0.13),
     };
-    let area = Rect::at(bar.left - slant, row.y(), bar.right - bar.left + 2.0 * slant, row.h());
+    let area = Rect::new(bar.left - slant, row.y(), bar.right - bar.left + 2.0 * slant, row.h());
     triangles.draw_clipped(draw, area, time, Some(&bar.corners()));
 
     if visual.flash > 0.0 {
@@ -56,7 +56,7 @@ pub(super) fn paint(
 /// Where a bar takes the pointer: its middle, as wide as it is drawn hovered or not.
 pub(super) fn reach(row: Rect, hovered: bool) -> Rect {
     let bar = Slanted::of(row, f32::from(u8::from(hovered)));
-    Rect::at(bar.left, bar.top, bar.right - bar.left, bar.bottom - bar.top)
+    Rect::new(bar.left, bar.top, bar.right - bar.left, bar.bottom - bar.top)
 }
 
 #[derive(Clone, Copy)]

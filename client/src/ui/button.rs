@@ -79,7 +79,7 @@ impl<'a> Label<'a> {
 pub(super) fn paint_icon(draw: &mut Draw, icon: Icon, (cx, cy): (f32, f32), size: f32, color: Color, time: f32) {
     let (long, thick) = (size * ICON_LENGTH, size * ICON_THICKNESS);
     let bar = |draw: &mut Draw, x: f32, w: f32, h: f32| {
-        draw.rect(Rect::at(x - w / 2.0, cy - h / 2.0, w, h)).radius(thick / 2.0).color(color);
+        draw.rect(Rect::new(x - w / 2.0, cy - h / 2.0, w, h)).radius(thick / 2.0).color(color);
     };
     let half = long / 2.0;
     // Pointing along `(dx, dy)`, a unit step on one axis.

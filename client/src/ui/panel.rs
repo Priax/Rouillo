@@ -1,6 +1,6 @@
 use aero::draw::Draw;
 
-use super::{card, divider, Face, Fonts, Frame, Rect, Stepper, Typeset, View};
+use super::{card, divider, Face, Fonts, Frame, Rect, StepperPlace, Typeset, View};
 use crate::theme::{self, Palette};
 
 const TITLE_H: f32 = 56.0;
@@ -28,7 +28,7 @@ pub fn card_height(content: f32) -> f32 {
 
 /// The `k`th wide bar under `card`, for what a settings screen leads to.
 pub fn action_row(card: Rect, view_w: f32, k: usize) -> Rect {
-    Rect::at(0.0, card.bottom() + 30.0, view_w, 0.0).nth_row(k, ACTION_ROW_H, 0.0)
+    Rect::new(0.0, card.bottom() + 30.0, view_w, 0.0).nth_row(k, ACTION_ROW_H, 0.0)
 }
 
 /// A settings card: its title over a divider.
@@ -59,8 +59,11 @@ impl SettingsPanel {
         Self { card: Frame::of(view).body.top_strip(h).max_width(MAX_CARD_W), row_h }
     }
 
-    pub fn stepper(self, i: usize) -> Stepper {
-        Stepper::at(self.card.x() + self.card.w() / 2.0 + 20.0, self.card.y() + TITLE_H + 8.0 + i as f32 * self.row_h)
+    pub fn stepper(self, i: usize) -> StepperPlace {
+        StepperPlace::at(
+            self.card.x() + self.card.w() / 2.0 + 20.0,
+            self.card.y() + TITLE_H + 8.0 + i as f32 * self.row_h,
+        )
     }
 
     pub fn draw(self, draw: &mut Draw, pal: &Palette, fonts: &mut Fonts, title: &str) {
@@ -90,7 +93,7 @@ impl SettingsGrid {
 
     pub fn tile(self, column: usize, row: usize) -> Rect {
         let (x, w) = self.column_x(column);
-        Rect::at(x, self.card.y() + TITLE_H + SECTION_H + row as f32 * TILE_H, w, TILE_H)
+        Rect::new(x, self.card.y() + TITLE_H + SECTION_H + row as f32 * TILE_H, w, TILE_H)
     }
 
     pub fn action_row(self, k: usize) -> Rect {

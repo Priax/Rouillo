@@ -33,7 +33,7 @@ impl Layout {
         let total = 4.0 * BTN_W + FIELD_W + OF_W + 6.0 * GAP;
         let x0 = area.x() + (area.w() - total) / 2.0;
         let y = area.y() + (area.h() - BTN_H) / 2.0;
-        let at = |x: f32, w: f32| Rect::at(x, y, w, BTN_H);
+        let at = |x: f32, w: f32| Rect::new(x, y, w, BTN_H);
         let field_x = x0 + 2.0 * (BTN_W + GAP);
         let next_x = field_x + FIELD_W + GAP + OF_W + GAP;
         Self {

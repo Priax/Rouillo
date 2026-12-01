@@ -28,7 +28,7 @@ const NOT_A_GESTURE: [KeyCode; 12] = [
 
 pub fn update_title(tick: &Tick, state: &mut State) -> Transition {
     let key = tick.input.pressed_keys().any(|k| !NOT_A_GESTURE.contains(&k));
-    if !key && !tick.input.was_clicked(MouseButton::Left) {
+    if !key && !tick.input.was_button_pressed(MouseButton::Left) {
         return Transition::Stay;
     }
 

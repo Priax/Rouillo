@@ -135,7 +135,7 @@ fn cover(draw: &mut Draw, picture: &Image, r: Rect) {
     let (tw, th) = (tw as f32, th as f32);
     let scale = (r.w() / tw).max(r.h() / th);
     let (sw, sh) = (r.w() / scale, r.h() / scale);
-    draw.image(picture, r).crop(Rect::at((tw - sw) / 2.0, (th - sh) / 2.0, sw, sh));
+    draw.image(picture, r).crop(Rect::new((tw - sw) / 2.0, (th - sh) / 2.0, sw, sh));
 }
 
 fn draw_header(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, core: &ProfileCore) {
@@ -150,11 +150,11 @@ fn draw_header(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, core: &ProfileCore) {
     let elo = format!("ELO {}", core.info.elo);
     let rating = Pill { text: &elo, color: theme::GOLD, size: theme::size::BODY };
 
-    gui.stage.header_band(ui, Rect::at(0.0, 0.0, view.w, PROFILE_HEADER_H));
+    gui.stage.header_band(ui, Rect::new(0.0, 0.0, view.w, PROFILE_HEADER_H));
     let (draw, fonts) = (&mut *ui.draw, &mut ui.cx.fonts);
     let name = fonts.fit(Face::Display, &core.info.username, theme::size::TITLE, view.w - text_x - 60.0);
     if let Some(banner) = banner {
-        let r = Rect::at(0.0, 0.0, view.w, PROFILE_HEADER_H - 2.0);
+        let r = Rect::new(0.0, 0.0, view.w, PROFILE_HEADER_H - 2.0);
         cover(draw, &banner, r);
         draw.rect(r).color(Color::BLACK.with_alpha(0.35));
     }
@@ -174,7 +174,7 @@ fn buttons_top(view: View) -> f32 {
 
 /// The stats card and the match list: side by side, or stacked upright.
 fn cards(view: View) -> (Rect, Rect) {
-    let area = Rect::at(0.0, CARD_TOP, view.w, buttons_top(view) - STATUS_GAP - CARD_TOP);
+    let area = Rect::new(0.0, CARD_TOP, view.w, buttons_top(view) - STATUS_GAP - CARD_TOP);
 
     if view.portrait() {
         let [stats, list] = area.inset([0.0, 20.0, 0.0, 20.0]).rows(20.0, [px(STATS_CARD_H), FILL]);
@@ -196,7 +196,7 @@ fn bottom_buttons<const N: usize>(view: View, widths: [f32; N]) -> [Rect; N] {
         return std::array::from_fn(|i| {
             let row = (i / 2) as f32;
             let x = if N - i == 1 && i % 2 == 0 { cx - w / 2.0 } else { 20.0 + (i % 2) as f32 * (w + 20.0) };
-            Rect::at(x, top + row * BUTTON_STEP, w, BUTTON_H)
+            Rect::new(x, top + row * BUTTON_STEP, w, BUTTON_H)
         });
     }
 
@@ -277,7 +277,7 @@ fn stats_end(card: Rect) -> f32 {
 
 fn about_area(card: Rect) -> Rect {
     let top = stats_end(card) + 24.0;
-    Rect::at(card.x() + CARD_PAD, top, card.w() - 2.0 * CARD_PAD, card.y() + card.h() - CARD_PAD - top)
+    Rect::new(card.x() + CARD_PAD, top, card.w() - 2.0 * CARD_PAD, card.y() + card.h() - CARD_PAD - top)
 }
 
 /// Closes the whole bio on Escape. Returns whether it is open, which leaves the rest of the screen alone.
@@ -338,11 +338,11 @@ fn history_rows(view: View) -> usize {
 
 fn pager_area(view: View) -> Rect {
     let (_, card) = cards(view);
-    Rect::at(card.x(), card.y() + card.h() - PAGER_H, card.w(), PAGER_H)
+    Rect::new(card.x(), card.y() + card.h() - PAGER_H, card.w(), PAGER_H)
 }
 
 fn history_row(card: Rect, i: usize) -> Rect {
-    Rect::at(
+    Rect::new(
         card.x() + CARD_PAD / 2.0,
         card.y() + CARD_TITLE_H + 12.0 + i as f32 * HISTORY_ROW_H,
         card.w() - CARD_PAD,
@@ -352,16 +352,16 @@ fn history_row(card: Rect, i: usize) -> Rect {
 
 fn favorite_zone(row: Rect) -> Rect {
     let margin = if row.w() < WIDE_ROW { 4.0 } else { CARD_PAD + 44.0 };
-    Rect::at(row.x() + row.w() - margin - 38.0, row.y() + 5.0, 38.0, row.h() - 10.0)
+    Rect::new(row.x() + row.w() - margin - 38.0, row.y() + 5.0, 38.0, row.h() - 10.0)
 }
 
 fn replay_zone(row: Rect) -> Rect {
     let star = favorite_zone(row);
-    Rect::at(star.x() - 6.0 - 96.0, star.y(), 96.0, star.h())
+    Rect::new(star.x() - 6.0 - 96.0, star.y(), 96.0, star.h())
 }
 
 fn opponent_zone(row: Rect) -> Rect {
-    Rect::at(row.x() + row.w() * 0.33, row.y(), row.w() * 0.25, row.h())
+    Rect::new(row.x() + row.w() * 0.33, row.y(), row.w() * 0.25, row.h())
 }
 
 fn show_match_row(
