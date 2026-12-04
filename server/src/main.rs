@@ -36,8 +36,8 @@ fn encode(msg: &shared::ServerMessage) -> bytes::Bytes {
 const SHUTDOWN_DEADLINE: Duration = Duration::from_secs(600);
 const SHUTDOWN_LINGER: Duration = Duration::from_secs(4);
 
-/// Counted in ticks, not timed: a tick that fires a little early must not
-/// skip a state.
+/// Counted in ticks, not timed
+/// a tick that fires a little early must not skip a state.
 const BROADCAST_EVERY: u64 = config::SERVER_TICK_HZ / config::STATE_BROADCAST_HZ;
 const _: () = assert!(config::SERVER_TICK_HZ.is_multiple_of(config::STATE_BROADCAST_HZ));
 
