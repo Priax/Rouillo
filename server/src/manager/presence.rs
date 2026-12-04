@@ -108,12 +108,14 @@ impl Manager {
             };
             room.members[slot].conn = None;
             room.members[slot].disconnect_at = Some(Instant::now());
-            if matches!(room.phase, Phase::CountingDown(_)) && room.series.is_none() {
+            // A Puyo 99 game goes on without them: 98 others would wait.
+            let waits = room.series.is_none() && room.puyo99.is_none();
+            if matches!(room.phase, Phase::CountingDown(_)) && waits {
                 room.phase = Phase::Lobby;
                 self.room_list_dirty = true;
             }
             let playing = matches!(room.phase, Phase::Playing);
-            let notify = playing && !room.sim.finished && room.series.is_none();
+            let notify = playing && !room.sim.finished && waits;
             if notify {
                 room.sim.set_paused(true);
             }

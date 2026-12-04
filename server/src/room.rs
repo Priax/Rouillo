@@ -3,8 +3,8 @@ use std::ops::Range;
 
 use bytes::Bytes;
 use shared::cpu::{Cpu, Difficulty, Style};
-use shared::{LobbyInfo, RankedInfo, RoomId, RoomInfo, RoomSettings, ServerMessage};
-use tokio::time::Instant;
+use shared::{config, LobbyInfo, PausePolicy, RankedInfo, RoomId, RoomInfo, RoomSettings, ServerMessage};
+use tokio::time::{Duration, Instant};
 use tracing::info;
 use uuid::Uuid;
 
@@ -118,7 +118,19 @@ pub struct Room {
     /// Whether the host may seat CPUs: in a debug build only, so that games
     /// of CPUs never load the public server.
     pub cpu_seats: bool,
+    /// Set in a Puyo 99 room, which has no host: it starts once full.
+    pub puyo99: Option<Puyo99>,
 }
+
+/// What a Puyo 99 room waits for.
+pub struct Puyo99 {
+    /// When CPUs take the seats nobody took; none once they have.
+    pub fill_at: Option<Instant>,
+}
+
+/// The countdown of a Puyo 99 game, longer than a room's: those who waited
+/// see it fill up before it starts.
+const PUYO99_COUNTDOWN_SECS: f32 = 5.0;
 
 pub struct Seat {
     pub user_id: Option<Uuid>,
@@ -184,7 +196,50 @@ impl Room {
             follows: HashMap::new(),
             seats: Vec::new(),
             cpu_seats: cfg!(debug_assertions),
+            puyo99: None,
         }
+    }
+
+    /// A Puyo 99 lobby with its first player, whose seats CPUs take once
+    /// it waited `config::PUYO99_WAIT_SECS`. Nobody hosts it or pauses it.
+    pub fn puyo99(id: RoomId, first: Member, now: Instant) -> Self {
+        let settings =
+            RoomSettings { max_players: config::PUYO99_PLAYERS, pause: PausePolicy::Nobody, ..RoomSettings::default() };
+        let mut room = Self::new(id, "Puyo 99".to_string(), vec![first], settings, None);
+        room.cpu_seats = false;
+        let wait = Duration::from_secs(u64::from(config::PUYO99_WAIT_SECS));
+        room.puyo99 = Some(Puyo99 { fill_at: Some(now + wait) });
+        room
+    }
+
+    /// Whether the room takes no one more as a Puyo 99 lobby: not one, or
+    /// one whose countdown started.
+    pub fn fill_puyo99_done(&self) -> bool {
+        self.puyo99.as_ref().is_none_or(|p| p.fill_at.is_none()) || !matches!(self.phase, Phase::Lobby)
+    }
+
+    /// Starts the countdown of a Puyo 99 lobby once full, or once it waited
+    /// long enough, CPUs then taking the seats left: each of a strength and
+    /// a character picked at random. Returns whether the lobby is done
+    /// waiting, which a room of another kind always is.
+    pub fn fill_puyo99(&mut self, now: Instant) -> bool {
+        let Some(puyo99) = &mut self.puyo99 else { return true };
+        if !matches!(self.phase, Phase::Lobby) || puyo99.fill_at.is_none() {
+            return true;
+        }
+        let seats = usize::from(config::PUYO99_PLAYERS);
+        let due = puyo99.fill_at.is_some_and(|at| now >= at);
+        if self.members.len() < seats && !due {
+            return false;
+        }
+        puyo99.fill_at = None;
+        while self.members.len() < seats {
+            let difficulty = Difficulty::ALL[rand::random_range(0..Difficulty::ALL.len())];
+            let style = Style::ALL[rand::random_range(0..Style::ALL.len())];
+            self.members.push(Member::cpu(rand::random(), difficulty, style));
+        }
+        self.phase = Phase::CountingDown(PUYO99_COUNTDOWN_SECS);
+        true
     }
 
     /// Seats every member for a new game, each on their team.
@@ -388,8 +443,9 @@ impl Room {
         self.members.iter().position(|m| m.conn == Some(conn))
     }
 
+    /// Whether `conn` hosts the room: nobody does a Puyo 99 room.
     pub fn is_host_conn(&self, conn: ConnId) -> bool {
-        self.slot_of_conn(conn).is_some_and(|s| self.members[s].token == self.host)
+        self.puyo99.is_none() && self.slot_of_conn(conn).is_some_and(|s| self.members[s].token == self.host)
     }
 
     /// The member in `slot`, from 1, if a CPU plays it.
@@ -439,7 +495,7 @@ impl Room {
     pub fn lobby_info_for(&self, idx: usize) -> LobbyInfo {
         LobbyInfo {
             your_slot: self.your_slot(idx),
-            is_host: self.members[idx].token == self.host,
+            is_host: self.puyo99.is_none() && self.members[idx].token == self.host,
             ranked: self.series.as_ref().map(|s| RankedInfo {
                 opponent: s.names[1 - idx].clone(),
                 opponent_elo: s.elos[1 - idx],
@@ -470,6 +526,10 @@ impl Room {
             cpu_seats: self.cpu_seats,
             cpus: self.members.iter().map(|m| m.cpu.as_ref().map(|c| (c.difficulty, c.style))).collect(),
             spectators: self.spectators.len() as u8,
+            puyo99: self.puyo99.as_ref().map(|p| {
+                let left = p.fill_at.map_or(Duration::ZERO, |at| at.saturating_duration_since(Instant::now()));
+                u32::try_from(left.as_secs_f32().ceil() as u64).unwrap_or(u32::MAX)
+            }),
         }
     }
 

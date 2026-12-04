@@ -33,6 +33,8 @@ pub struct Chat {
 }
 
 const FIELD: &str = "chat";
+/// What the open in-game field tells.
+const KEYS: &str = "Entrée pour envoyer, Échap pour fermer";
 
 impl Chat {
     pub fn push(&mut self, from: &str, text: &str, spectator: bool) {
@@ -65,7 +67,7 @@ impl Chat {
             Some(false) if ui.is_focused(ui.id(FIELD)) => ui.blur(),
             _ => {}
         }
-        let field = widgets::field().placeholder(placeholder).max_chars(MAX_CHAT_CHARS);
+        let field = widgets::field().label("Message").placeholder(placeholder).max_chars(MAX_CHAT_CHARS);
         if !widgets::text_field(ui, gui, FIELD, input_rect(area), field, &mut self.input).submitted {
             return None;
         }
@@ -148,8 +150,27 @@ impl Chat {
             return None;
         }
         ui.draw.rect(area).radius(theme::RADIUS).color(Color::BLACK.with_alpha(0.55));
-        self.draw_lines(ui, &gui.stage.palette(), area, false);
-        let said = self.show_field(ui, gui, area, "Entrée pour envoyer, Échap pour fermer");
+        // In a narrow chat, as among the small boards of a big room, the keys go above the field, on lines of
+        // their own: in it, they would be cut off.
+        let fits = widgets::fits_field(&mut ui.cx.fonts, input_rect(area), KEYS);
+        let keys = if fits {
+            Vec::new()
+        } else {
+            ui.cx.fonts.wrap(Face::Text, KEYS, theme::size::SMALL, area.w() - 2.0 * PAD)
+        };
+        let above = keys.len() as f32 * LINE_H;
+        let mut y = area.y() + area.h() - INPUT_H - PAD - LINE_H / 2.0 - above;
+        self.draw_lines(ui, &pal, Rect::new(area.x(), area.y(), area.w(), area.h() - above), false);
+        for row in keys {
+            y += LINE_H;
+            ui.cx
+                .fonts
+                .write(ui.draw, Face::Text, row)
+                .left(area.x() + PAD, y)
+                .size(theme::size::SMALL)
+                .color(pal.text_dim);
+        }
+        let said = self.show_field(ui, gui, area, if fits { KEYS } else { "Message..." });
         if said.is_some() {
             self.open = false;
             ui.blur();

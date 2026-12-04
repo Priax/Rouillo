@@ -232,6 +232,16 @@ pub const fn area_height(lines: usize) -> f32 {
     2.0 * FIELD_PADDING + lines as f32 * AREA_LINE_H
 }
 
+/// The text size of a one-line field in `rect`.
+fn line_size(rect: Rect) -> f32 {
+    (rect.h() * 0.45).clamp(16.0, 24.0)
+}
+
+/// Whether `text` shows whole in a one-line field in `rect`, as its placeholder.
+pub fn fits_field(fonts: &mut super::Fonts, rect: Rect, text: &str) -> bool {
+    super::Typeset::width(fonts, Face::Text, text, line_size(rect)) <= rect.w() - 2.0 * FIELD_PADDING
+}
+
 /// A field to type in, on the frame [`super::Look::field`] draws: `field` holds its options. `key` names it among the widgets.
 pub fn text_field(
     ui: &mut Ui<'_>,
@@ -248,8 +258,15 @@ pub fn text_field(
         let line = AREA_LINE_H / style.size;
         (style.line_height(line).max_width(rect.w() - 2.0 * FIELD_PADDING), vec2(FIELD_PADDING, FIELD_PADDING))
     } else {
-        let size = (rect.h() * 0.45).clamp(16.0, 24.0);
+        let size = line_size(rect);
         (faces.style(Face::Text, size), vec2(FIELD_PADDING, (rect.h() - size) / 2.0))
+    };
+    // A field given no name is named after its placeholder, which says what goes in it.
+    let field = if field.label.is_empty() {
+        let name = field.placeholder.trim_end_matches(['.', '…']);
+        field.label(name)
+    } else {
+        field
     };
     field
         .style(style.color(pal.text))

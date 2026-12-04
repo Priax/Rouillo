@@ -66,6 +66,7 @@ pub fn update_browser(tick: &Tick, gui: &mut Gui, state: &mut State) -> Transiti
 
 fn leave_browser(state: &mut State) -> Transition {
     state.net.conn.disconnect();
+    state.net.pending_puyo99 = false;
     state.rooms.clear();
     Transition::To(Screen::PlayMenu)
 }
@@ -329,8 +330,10 @@ pub fn setting_value(settings: &RoomSettings, setting: RoomSetting) -> String {
 /// comes back to the first.
 pub fn setting_place(settings: &RoomSettings, which: RoomSetting) -> (usize, usize, bool) {
     let rules = &settings.rules;
-    let within =
-        |value: u32, (low, high): (u32, u32)| (value.saturating_sub(low) as usize, (high - low + 1) as usize, false);
+    // A value past what a host may pick, as a Puyo 99 room's 99 players, stands at the end of the range, not past it.
+    let within = |value: u32, (low, high): (u32, u32)| {
+        (value.saturating_sub(low) as usize, (high.max(value) - low + 1) as usize, false)
+    };
     let small = |range: std::ops::RangeInclusive<u8>| (u32::from(*range.start()), u32::from(*range.end()));
     let wide = |range: std::ops::RangeInclusive<u32>| (*range.start(), *range.end());
     match which {
@@ -492,7 +495,7 @@ fn cpu_seat_at(info: &LobbyInfo, i: usize) -> Option<CpuSeat> {
 
 /// One's own row, while one may still change team on it.
 fn team_picker(info: &LobbyInfo) -> Option<usize> {
-    let open = info.ranked.is_none() && info.countdown.is_none();
+    let open = info.ranked.is_none() && info.puyo99.is_none() && info.countdown.is_none();
     usize::from(info.your_slot).checked_sub(1).filter(|_| open)
 }
 
@@ -758,11 +761,12 @@ pub fn show_lobby(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, state: &mut State) -
     let Some(room) = room.as_mut() else { return Transition::Stay };
     let editable = room.info.is_host && room.info.countdown.is_none();
     let (label, color, enabled) = launch_bar(&room.info, *maintenance);
+    let bots_in = room.puyo99_fill_at.map(|at| (at - crate::connection::now_secs()).max(0.0));
     let may_invite = room.info.your_slot != 0 && auth.is_some();
 
     let mut canvas = gui.stage.screen_canvas(ui);
     let ui = &mut *canvas;
-    draw_lobby_header(ui, gui, &room.info);
+    draw_lobby_header(ui, gui, &room.info, bots_in);
     let players = show_players(ui, gui, &room.info, room.players_first);
 
     lobby_panel(view).draw(
@@ -849,6 +853,10 @@ pub fn show_lobby(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, state: &mut State) -
 fn launch_bar(info: &LobbyInfo, maintenance: bool) -> (&'static str, Color, bool) {
     if maintenance {
         ("Le serveur redémarre...", theme::bar::GREEN, false)
+    } else if info.puyo99.is_some() && info.countdown.is_some() {
+        ("La partie commence", theme::bar::GREEN, false)
+    } else if info.puyo99.is_some() {
+        ("En attente des 99 joueurs...", theme::bar::GREEN, false)
     } else if info.your_slot == 0 && info.players < info.settings.max_players && info.countdown.is_none() {
         ("Prendre la place", theme::bar::GREEN, true)
     } else if info.your_slot == 0 {
@@ -868,7 +876,9 @@ fn launch_bar(info: &LobbyInfo, maintenance: bool) -> (&'static str, Color, bool
     }
 }
 
-fn draw_lobby_header(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, info: &LobbyInfo) {
+/// The room's name and its pills, read to screen readers as one line. In a
+/// Puyo 99 lobby, `bots_in` is the seconds before CPUs take the seats left.
+fn draw_lobby_header(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, info: &LobbyInfo, bots_in: Option<f64>) {
     let pal = gui.stage.palette();
     let view = gui.stage.view();
     let mid = theme::HEADER_H / 2.0;
@@ -877,7 +887,14 @@ fn draw_lobby_header(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, info: &LobbyInfo)
     let watchers = format!("{} spectateur{}", info.spectators, if info.spectators > 1 { "s" } else { "" });
     let away = info.players.saturating_sub(info.connected);
     let away_text = format!("{away} déconnecté");
+    let bots = bots_in.filter(|&secs| secs > 0.0 && info.countdown.is_none()).map(|secs| {
+        let secs = secs.ceil() as u32;
+        format!("bots dans {}:{:02}", secs / 60, secs % 60)
+    });
     let mut pills = vec![Pill::small(&id, pal.text_dim), Pill::small(&players, pal.accent)];
+    if let Some(bots) = &bots {
+        pills.push(Pill::small(bots, theme::GOLD));
+    }
     if away > 0 {
         pills.push(Pill::small(&away_text, theme::WARNING));
     }
@@ -885,11 +902,17 @@ fn draw_lobby_header(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, info: &LobbyInfo)
         pills.push(Pill::small(&watchers, pal.text_dim));
     }
 
-    gui.stage.header_band(ui, Rect::new(0.0, 0.0, view.w, theme::HEADER_H));
+    let band = Rect::new(0.0, 0.0, view.w, theme::HEADER_H);
+    gui.stage.header_band(ui, band);
     let (draw, fonts) = (&mut *ui.draw, &mut ui.cx.fonts);
     let pills_start = ui::pills_ending_at(draw, fonts, &pills, view.w - 60.0, mid);
     let name = fonts.fit(Face::Display, &info.name, theme::size::TITLE, pills_start - 30.0 - 60.0);
     fonts.write(draw, Face::Display, &name).left(60.0, mid).size(theme::size::TITLE).color(pal.text);
+
+    let read = std::iter::once(info.name.as_str()).chain(pills.iter().map(|p| p.text)).collect::<Vec<_>>().join(", ");
+    let id = ui.id("lobby header");
+    ui.interact(id, band, Sense::NONE);
+    ui.describe(id, aero::ui::Role::Label, read, None);
 }
 
 /// The invitation window: friends to invite, a page at a time. Returns the friend invited, which closes it.
@@ -962,7 +985,21 @@ mod team_tests {
             cpus: vec![None; teams.len()],
             teams,
             spectators: 0,
+            puyo99: None,
         }
+    }
+
+    #[test]
+    fn a_puyo99_lobby_offers_no_team_and_shows_its_99_seats() {
+        let mut info = lobby(vec![None]);
+        info.puyo99 = Some(200);
+        info.settings.max_players = shared::config::PUYO99_PLAYERS;
+        assert_eq!(team_picker(&info), None, "a team was offered");
+        assert!(!launch_bar(&info, false).2, "the game could be launched");
+        let (at, count, _) = setting_place(&info.settings, RoomSetting::MaxPlayers);
+        assert!(at < count, "99 stands past the stepper's end");
+        let shown = setting_at(&info.settings, RoomSetting::MaxPlayers, at);
+        assert_eq!(setting_value(&shown, RoomSetting::MaxPlayers), "99");
     }
 
     #[test]

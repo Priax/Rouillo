@@ -65,6 +65,8 @@ pub struct Manager {
     friends: Friends,
     effects: Vec<Effect>,
     next_id: RoomId,
+    /// The Puyo 99 lobby that takes those who come now.
+    puyo99: Option<RoomId>,
     room_list_dirty: bool,
     last_room_list: Instant,
     closing: bool,
@@ -156,6 +158,7 @@ impl Manager {
             friends: Friends::default(),
             effects: Vec::new(),
             next_id: 1,
+            puyo99: None,
             room_list_dirty: false,
             last_room_list: Instant::now(),
             closing: false,
@@ -294,6 +297,7 @@ impl Manager {
             }
             ClientMessage::RemoveCpu { slot } => self.remove_cpu(conn, slot),
             ClientMessage::Follow { slot } => self.follow(conn, slot),
+            ClientMessage::JoinPuyo99 => self.join_puyo99(conn),
         }
     }
 
@@ -344,6 +348,7 @@ impl Manager {
             self.last_room_list = Instant::now();
         }
         self.expire_grace_periods();
+        self.fill_puyo99();
 
         let clients = &self.clients;
         let ticked: Vec<RoomsTicked> = self
@@ -407,8 +412,10 @@ impl Manager {
     }
 }
 
+/// The rooms anyone may see listed: a Puyo 99 room is joined from its own
+/// menu entry.
 fn public_rooms(rooms: &HashMap<RoomId, Room>) -> impl Iterator<Item = &Room> {
-    rooms.values().filter(|r| !r.settings.friends_only)
+    rooms.values().filter(|r| !r.settings.friends_only && r.puyo99.is_none())
 }
 
 /// The friends-only rooms `viewer` may join: its own, or a friend's.

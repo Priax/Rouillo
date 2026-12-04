@@ -309,6 +309,8 @@ pub struct Room {
     pub cpu_edit: Option<(usize, usize)>,
     /// The first row in sight of the lobby's players list.
     pub players_first: usize,
+    /// In a Puyo 99 lobby, when CPUs take the seats left, as `now_secs` counts.
+    pub puyo99_fill_at: Option<f64>,
 }
 
 impl Room {
@@ -323,6 +325,7 @@ impl Room {
             sizing: false,
             cpu_edit: None,
             players_first: 0,
+            puyo99_fill_at: None,
         }
     }
 
@@ -640,6 +643,8 @@ pub struct Network {
     pub conn: Connection,
     pub pending_join: Option<RoomId>,
     pub pending_watch: Option<Uuid>,
+    /// A seat in the Puyo 99 lobby, asked once the link opens.
+    pub pending_puyo99: bool,
     /// The time before which no background connection is tried.
     pub next_link_at: f64,
     /// Whether the server pushes the room list on this connection.
@@ -699,6 +704,7 @@ impl State {
                 player_id,
                 pending_join: None,
                 pending_watch: None,
+                pending_puyo99: false,
                 next_link_at: 0.0,
                 rooms_listed: true,
                 opened_elsewhere: false,

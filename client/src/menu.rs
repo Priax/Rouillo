@@ -19,6 +19,7 @@ enum MenuItem {
     Leaderboard,
     Help,
     Multiplayer,
+    Puyo99,
     Friends,
     Settings,
     Logout,
@@ -34,6 +35,7 @@ impl MenuItem {
             Self::Leaderboard => "Classement",
             Self::Help => "Aide",
             Self::Multiplayer => "Multijoueur",
+            Self::Puyo99 => "Puyo 99",
             Self::Friends => "Amis",
             Self::Settings => "Paramètres",
             Self::Logout => "Déconnexion",
@@ -46,7 +48,7 @@ impl MenuItem {
             Self::Play | Self::Multiplayer => theme::bar::GREEN,
             Self::Solo | Self::Help => theme::bar::PURPLE,
             Self::Ranked | Self::Leaderboard => theme::bar::ORANGE,
-            Self::Friends => theme::bar::BLUE,
+            Self::Friends | Self::Puyo99 => theme::bar::BLUE,
             Self::Settings => theme::bar::YELLOW,
             Self::Logout | Self::Back => theme::bar::RED,
         }
@@ -55,8 +57,8 @@ impl MenuItem {
 
 fn items(play: bool, logged_in: bool) -> &'static [MenuItem] {
     match (play, logged_in) {
-        (true, true) => &[MenuItem::Solo, MenuItem::Ranked, MenuItem::Multiplayer, MenuItem::Back],
-        (true, false) => &[MenuItem::Solo, MenuItem::Multiplayer, MenuItem::Back],
+        (true, true) => &[MenuItem::Solo, MenuItem::Ranked, MenuItem::Multiplayer, MenuItem::Puyo99, MenuItem::Back],
+        (true, false) => &[MenuItem::Solo, MenuItem::Multiplayer, MenuItem::Puyo99, MenuItem::Back],
         (false, true) => &[
             MenuItem::Play,
             MenuItem::Leaderboard,
@@ -107,11 +109,12 @@ fn choose(item: MenuItem, state: &mut State) -> Transition {
             state.notice.clear();
             Transition::To(Screen::PlayMenu)
         }
-        MenuItem::Multiplayer | MenuItem::Ranked if state.net.too_old => {
+        MenuItem::Multiplayer | MenuItem::Ranked | MenuItem::Puyo99 if state.net.too_old => {
             state.notice = Status::error("Mettez d'abord le jeu à jour, avec le bouton en haut à droite.");
             Transition::Stay
         }
         MenuItem::Multiplayer => start_play(state),
+        MenuItem::Puyo99 => start_puyo99(state),
         MenuItem::Ranked => crate::ranked::enter(state),
         MenuItem::Leaderboard => crate::leaderboard::enter(state),
         MenuItem::Help => crate::help::enter(),
@@ -289,6 +292,14 @@ pub fn show_settings(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, state: &mut State
         return Transition::To(Screen::Menu);
     }
     Transition::Stay
+}
+
+/// Asks a seat in the Puyo 99 lobby once the link opens, which
+/// `start_play` opens anew; the lobby comes as any room's does, the room
+/// list showing in the meantime.
+fn start_puyo99(state: &mut State) -> Transition {
+    state.net.pending_puyo99 = true;
+    start_play(state)
 }
 
 fn start_play(state: &mut State) -> Transition {

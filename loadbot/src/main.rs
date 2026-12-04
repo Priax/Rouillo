@@ -343,7 +343,9 @@ async fn main() {
     if args.join.is_some() {
         args.rooms = 1;
     }
-    let seats = usize::from(shared::MAX_ROOM_PLAYERS);
+    // A room one joins may seat more than a room one creates: a Puyo 99 lobby.
+    let seats =
+        usize::from(if args.join.is_some() { shared::config::PUYO99_PLAYERS } else { shared::MAX_ROOM_PLAYERS });
     if args.players > seats {
         println!("a room seats {seats} at most: raise MAX_ROOM_PLAYERS, here and on the server, to go further");
         args.players = seats;

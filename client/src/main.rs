@@ -417,7 +417,10 @@ fn draw_frame(cx: &mut Cx, draw: &mut Draw, root: &mut Root) {
     let screen = nav.current();
     if matches!(screen, Screen::Game | Screen::Solo(_)) {
         let hint = can_chat(state).then_some("Entrée pour écrire");
-        let area = game_chat_area(gui.stage.view(), state.input.touch.active);
+        let view = gui.stage.view();
+        let among_boards =
+            state.session().filter(|_| !state.input.touch.active).and_then(|s| draw::game_chat_area(view, s));
+        let area = among_boards.unwrap_or_else(|| game_chat_area(view, state.input.touch.active));
         if let Some(room) = state.room.as_mut().filter(|_| matches!(screen, Screen::Game)) {
             if let Some(text) = room.chat.show_overlay(ui, gui, area, hint) {
                 state.net.conn.send(&ClientMessage::Chat { text });
@@ -457,6 +460,7 @@ fn online_role(room: &state::Room) -> draw::Role {
         is_host: info.is_host,
         watchers: info.spectators,
         can_pause: info.settings.pause.allows(info.is_host),
+        can_restart: info.ranked.is_none() && info.puyo99.is_none(),
         series: info.ranked.as_ref().map(|ranked| {
             let me = usize::from(info.your_slot.clamp(1, 2) - 1);
             draw::SeriesView {

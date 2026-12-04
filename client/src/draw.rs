@@ -34,6 +34,11 @@ const ARENA_TOP: f32 = 64.0;
 const THUMB_GAP: f32 = 14.0;
 const THUMB_LABEL: f32 = 26.0;
 const THUMB_MAX_SCALE: f32 = 0.6;
+/// Under this radius on screen, in logical pixels, a puyo is drawn as a disc:
+/// its face and outline would take a pixel or two.
+const DOTS_BELOW: f32 = 5.0;
+/// The smallest a small board's name is written at.
+const THUMB_NAME_MIN: f32 = 11.0;
 const STRATEGY_H: f32 = 40.0;
 const STRATEGY_GAP: f32 = 8.0;
 const EXIT_ROW_H: f32 = 60.0;
@@ -151,10 +156,36 @@ impl GameLayout {
         })
     }
 
+    /// Where the bars out of a game reach across: the whole window, but for
+    /// the columns of small boards, which they would cover.
+    fn exit_span(&self) -> (f32, f32) {
+        if self.thumbs.is_empty() {
+            return (0.0, self.win_w);
+        }
+        let left = self.left_column_x();
+        (left, self.sidebar_x + COLUMN_W - left)
+    }
+
+    /// The chat's place among small boards: the column under the strategy
+    /// choices, which no board takes.
+    fn chat_area(&self) -> Option<Rect> {
+        if self.thumbs.is_empty() {
+            return None;
+        }
+        let top = self.strategy_rows()[3].bottom() + 2.0 * STRATEGY_GAP;
+        let bottom = self.win_h - EDGE;
+        (bottom - top > 2.0 * STRATEGY_H).then(|| Rect::new(self.left_column_x(), top, COLUMN_W, bottom - top))
+    }
+
     fn thumb_frame(&self, i: usize) -> Option<Rect> {
         let pad = FRAME_PAD * self.thumb_scale;
         self.thumbs.get(i).map(|a| Rect::new(a.x() - pad, a.y() - pad, a.w() + 2.0 * pad, a.h() + 2.0 * pad))
     }
+}
+
+/// Where the in-game chat goes when small boards take the screen's sides.
+pub fn game_chat_area(view: View, session: &GameSession) -> Option<Rect> {
+    GameLayout::new(view, session).chat_area()
 }
 
 /// The number of columns and the scale that show `n` framed boards largest
@@ -178,10 +209,14 @@ fn grid_place(area: Rect, n: usize, cols: usize, scale: f32, (bw, bh): (f32, f32
     let total_h = rows as f32 * (cell_h + THUMB_GAP) - THUMB_GAP;
     let (x0, y0) = (area.x() + (area.w() - total_w) / 2.0, area.y() + (area.h() - total_h) / 2.0);
 
+    // A last row left part empty is centred under the others.
+    let last_row = n - (rows.max(1) - 1) * cols.max(1);
+    let last_shift = (cols.min(n) - last_row.min(cols)) as f32 * (cell_w + THUMB_GAP) / 2.0;
     (0..n)
         .map(|i| {
             let (col, row) = ((i % cols) as f32, (i / cols) as f32);
-            let x = x0 + col * (cell_w + THUMB_GAP) + pad;
+            let shift = if i / cols + 1 == rows { last_shift } else { 0.0 };
+            let x = x0 + col * (cell_w + THUMB_GAP) + shift + pad;
             let y = y0 + row * (cell_h + THUMB_GAP) + THUMB_LABEL + pad;
             Rect::new(x, y, bw * scale, bh * scale)
         })
@@ -245,6 +280,9 @@ fn arena_pointer(ui: &mut aero::ui::Ui<'_>, layout: &GameLayout, session: &GameS
 pub struct Role {
     pub is_host: bool,
     pub can_pause: bool,
+    /// Whether R plays the finished game again: not in a ranked series, nor
+    /// in Puyo 99, whose players go their ways after it.
+    pub can_restart: bool,
     pub series: Option<SeriesView>,
     pub watchers: u8,
 }
@@ -382,7 +420,7 @@ pub fn draw_game(ui: &mut aero::ui::Ui<'_>, session: &GameSession, gui: &mut Gui
             let game_over = matches!(overlay, Overlay::GameOver { .. } | Overlay::Watched(_));
             let leaving_forfeits = !game_over && !session.opponent_disconnected;
             draw_overlay(ui.draw, &pal, &mut ui.cx.fonts, &overlay, &layout, hud, time);
-            (clicks.leave, clicks.back) = draw_exit_buttons(ui, gui, hud, leaving_forfeits);
+            (clicks.leave, clicks.back) = draw_exit_buttons(ui, gui, hud, leaving_forfeits, layout.exit_span());
         }
         None => {}
     }
@@ -483,6 +521,7 @@ fn draw_arena(
 ) {
     let target = session.large.target.and_then(|t| session.rivals.iter().position(|r| r.player.slot == t));
     let pulse = 0.5 + 0.5 * (time * 5.0).sin();
+    let mut named = None;
 
     if let Some(frame) = target.and_then(|i| layout.thumb_frame(i)) {
         draw.line_with(layout.mine.center(), frame.center(), 4.0, Cap::Butt).color(theme::GOLD.with_alpha(0.55));
@@ -503,7 +542,8 @@ fn draw_arena(
                 .stroke(color, 3.0);
         };
 
-        scaled(draw, area, scale, |draw, local| draw_board(draw, board, local, piece, false, time));
+        let detail = Detail::at(scale);
+        scaled(draw, area, scale, |draw, local| draw_board_in(draw, board, local, (piece, false), time, detail));
         if Some(i) == target {
             ring(draw, 3.0, theme::GOLD);
         }
@@ -530,12 +570,20 @@ fn draw_arena(
             pal.text
         };
         let room = (frame.x() + frame.w() - name_x - count_w).max(10.0);
-        let name = fonts.fit(Face::Display, session.name_of(rival.player.slot), theme::size::LABEL, room);
+        let full = session.name_of(rival.player.slot);
+        // Smaller to fit, down to a size still read; past it, the name shows
+        // only under the pointer, as a few letters and "…" tell boards apart
+        // no better than none.
+        let size = theme::size::LABEL * (room / fonts.width(Face::Display, full, theme::size::LABEL)).min(1.0);
+        if size >= THUMB_NAME_MIN {
+            fonts.write(draw, Face::Display, full).left(name_x, label_y).size(size).color(ink);
+        } else if hovered {
+            named = Some((full, frame));
+        }
 
         if let Some((_, color)) = team {
             draw.circle(vec2(frame.x() + 8.0, label_y), 6.0).color(color);
         }
-        fonts.write(draw, Face::Display, &name).left(name_x, label_y).size(theme::size::LABEL).color(ink);
         if !count.is_empty() {
             fonts
                 .write(draw, Face::Display, &count)
@@ -543,6 +591,10 @@ fn draw_arena(
                 .size(theme::size::LABEL)
                 .color(game::nuisance(nuisance));
         }
+    }
+
+    if let Some((name, frame)) = named {
+        name_tag(draw, fonts, name, vec2(frame.center().x, frame.y() - THUMB_LABEL / 2.0));
     }
 
     if session.spectating() {
@@ -570,6 +622,16 @@ fn draw_arena(
     }
 }
 
+/// A name too long for its small board, whole on a tag over it, centred on `at`.
+fn name_tag(draw: &mut Draw, fonts: &mut Fonts, name: &str, at: Vec2) {
+    let size = theme::size::LABEL;
+    let w = fonts.width(Face::Display, name, size) + 20.0;
+    let tag = Rect::new(at.x - w / 2.0, at.y - size * 0.8, w, size * 1.6);
+    draw.rect(tag).radius(tag.h() / 2.0).color(game::PANEL);
+    draw.rect(tag).radius(tag.h() / 2.0).stroke(theme::GOLD, 2.0);
+    fonts.write(draw, Face::Display, name).center(at.x, at.y).size(size).color(theme::GOLD);
+}
+
 /// One's board once out: the others play on, one may leave.
 /// Returns whether its way out was clicked.
 fn draw_out(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, mine: Rect, hud: Hud) -> bool {
@@ -582,12 +644,9 @@ fn draw_out(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, mine: Rect, hud: Hud) -> b
 
     ui.draw.rect(frame).radius(18.0).color(theme::SCRIM_DARK);
     shadowed(ui.draw, &mut ui.cx.fonts, "K.O.", (cx, cy - 40.0), theme::size::HERO, theme::DANGER);
-    widgets::menu_bar(ui, gui, out_row(gui.stage.view()), (label, theme::bar::RED), true)
-}
-
-/// The way out for a player knocked out of a game the others play on.
-pub fn out_row(view: View) -> Rect {
-    exit_rows(view, false).0
+    // Across one's own board only: the others' boards around it play on.
+    let row = Rect::new(frame.x(), cy + 40.0, frame.w(), EXIT_ROW_H);
+    widgets::menu_bar(ui, gui, row, (label, theme::bar::RED), true)
 }
 
 fn framed(area: Rect) -> Rect {
@@ -809,7 +868,9 @@ fn draw_overlay(
             };
 
             centered(draw, fonts, title, cy - 20.0, theme::size::HERO, color);
-            centered(draw, fonts, "Press R to Restart", cy + 50.0, theme::size::HEADING, pal.text);
+            if !matches!(hud, Hud::Online(Role { can_restart: false, .. })) {
+                centered(draw, fonts, "Press R to Restart", cy + 50.0, theme::size::HEADING, pal.text);
+            }
         }
         Overlay::QuitMenu => {
             centered(draw, fonts, "FORFEIT ?", cy - 40.0, theme::size::HERO, pal.text);
@@ -872,10 +933,11 @@ fn draw_debug(draw: &mut Draw, fonts: &mut Fonts, session: &GameSession, win_h: 
     }
 }
 
-pub fn exit_rows(view: View, with_back: bool) -> (Rect, Rect) {
+/// The bars out of a game, across `(left, width)`.
+fn exit_rows(view: View, with_back: bool, (left, width): (f32, f32)) -> (Rect, Rect) {
     let top = view.h / 2.0 + 90.0;
-    let first = Rect::new(0.0, top, view.w, EXIT_ROW_H);
-    let second = Rect::new(0.0, top + EXIT_ROW_H, view.w, EXIT_ROW_H);
+    let first = Rect::new(left, top, width, EXIT_ROW_H);
+    let second = Rect::new(left, top + EXIT_ROW_H, width, EXIT_ROW_H);
 
     if with_back {
         (second, first)
@@ -885,7 +947,13 @@ pub fn exit_rows(view: View, with_back: bool) -> (Rect, Rect) {
 }
 
 /// Returns whether the way out, then the other bar, were clicked.
-fn draw_exit_buttons(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, hud: Hud, forfeits: bool) -> (bool, bool) {
+fn draw_exit_buttons(
+    ui: &mut aero::ui::Ui<'_>,
+    gui: &mut Gui,
+    hud: Hud,
+    forfeits: bool,
+    span: (f32, f32),
+) -> (bool, bool) {
     let (leave, back, has_back) = match hud {
         Hud::Online(Role { series: Some(series), .. }) => {
             let leave = if series.over.is_some() { "Retour au menu" } else { "Abandonner (défaite)" };
@@ -896,7 +964,7 @@ fn draw_exit_buttons(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, hud: Hud, forfeit
         Hud::Online(role) if forfeits => ("Abandonner (défaite)", "Lobby (défaite)", role.is_host),
         Hud::Online(role) => ("Quitter la room", "Retour au lobby", role.is_host),
     };
-    let (leave_row, back_row) = exit_rows(gui.stage.view(), has_back);
+    let (leave_row, back_row) = exit_rows(gui.stage.view(), has_back, span);
 
     let left = widgets::menu_bar(ui, gui, leave_row, (leave, theme::bar::RED), true);
     let went_back = has_back && widgets::menu_bar(ui, gui, back_row, (back, theme::bar::YELLOW), true);
@@ -922,7 +990,7 @@ fn blink(time: f32, r: usize, c: usize) -> Mood {
     }
 }
 
-fn draw_well(draw: &mut Draw, area: Rect, board: &Board, danger: bool, time: f32) {
+fn draw_well(draw: &mut Draw, area: Rect, board: &Board, danger: bool, time: f32, detail: Detail) {
     let frame = framed(area);
     let edge =
         if danger { theme::mix(game::FRAME, theme::DANGER, 0.5 + 0.5 * (time * 6.0).sin()) } else { game::FRAME };
@@ -942,6 +1010,9 @@ fn draw_well(draw: &mut Draw, area: Rect, board: &Board, danger: bool, time: f32
 
     for c in (1..cols).step_by(2) {
         draw.rect(Rect::new(area.x() + c as f32 * cell, area.y(), cell, area.h())).color(game::WELL_LANE);
+    }
+    if detail == Detail::Dots {
+        return;
     }
     for r in 0..rows {
         for c in 0..cols {
@@ -964,7 +1035,7 @@ pub fn draw_empty_well(draw: &mut Draw, rules: &Rules, screen: Rect, time: f32) 
     let board = Board::for_match(0, rules);
     let scale = screen.w() / natural_size(&board).0;
 
-    scaled(draw, screen, scale, |draw, area| draw_well(draw, area, &board, false, time));
+    scaled(draw, screen, scale, |draw, area| draw_well(draw, area, &board, false, time, Detail::Full));
 }
 
 struct Cell {
@@ -974,14 +1045,50 @@ struct Cell {
     settled: bool,
 }
 
+/// How much of a board is drawn: all of it, or what still shows a few
+/// pixels wide.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Detail {
+    Full,
+    /// Puyos as discs, without shadow or face, and the well without its dots.
+    Dots,
+}
+
+impl Detail {
+    /// The detail of boards drawn `scale` times their size.
+    fn at(scale: f32) -> Self {
+        if RADIUS * scale < DOTS_BELOW {
+            Self::Dots
+        } else {
+            Self::Full
+        }
+    }
+}
+
 /// `peek` shows the hidden row above the well, faded.
 fn draw_board(draw: &mut Draw, board: &Board, area: Rect, piece: Piece, peek: bool, time: f32) {
+    draw_board_in(draw, board, area, (piece, peek), time, Detail::Full);
+}
+
+fn draw_board_in(draw: &mut Draw, board: &Board, area: Rect, (piece, peek): (Piece, bool), time: f32, detail: Detail) {
     let danger = (HIDDEN..HIDDEN + 3).any(|r| board.cells()[(r, board.spawn_col())].is_some());
     let top = if peek { -(HIDDEN as f32) - 0.5 } else { -0.5 };
     let cells = board_cells(board, area, top, time);
     let bridges = bridges(board, &cells);
 
-    draw_well(draw, area, board, danger, time);
+    draw_well(draw, area, board, danger, time, detail);
+    if detail == Detail::Dots {
+        for (puyo, joint) in &bridges {
+            sprites::bridge(draw, puyo, *joint, config::CELL_SIZE, Layer::Body);
+        }
+        for c in &cells {
+            sprites::dot(draw, &c.puyo);
+        }
+        if matches!(board.state(), GameState::Playing | GameState::Paused) {
+            draw_piece_dots(draw, board, area, piece);
+        }
+        return;
+    }
     for layer in [Layer::Shadow, Layer::Body] {
         for (puyo, joint) in &bridges {
             sprites::bridge(draw, puyo, *joint, config::CELL_SIZE, layer);
@@ -1081,6 +1188,19 @@ fn bridges(board: &Board, cells: &[Cell]) -> Vec<(Puyo, Joint)> {
         }
     }
     bridges
+}
+
+/// The falling pair, as discs.
+fn draw_piece_dots(draw: &mut Draw, board: &Board, area: Rect, piece: Piece) {
+    let Some(active) = board.piece() else { return };
+    let axis_r = active.row as f32 - HIDDEN as f32 + piece.offset.0;
+    let axis_c = active.col as f32 + piece.offset.1;
+    let (sr, sc) = piece.satellite;
+    for (row, col, kind) in [(axis_r + sr, axis_c + sc, active.sat_type), (axis_r, axis_c, active.axis_type)] {
+        if row >= -0.5 {
+            sprites::dot(draw, &Puyo::new(kind, cell_center(area, row, col), RADIUS));
+        }
+    }
 }
 
 /// The falling pair and where it would land.

@@ -856,3 +856,119 @@ fn a_release_server_seats_no_cpu() {
     let lobby = last_lobby(&drain(&mut rxs[0])).expect("a lobby");
     assert!(!lobby.cpu_seats, "the client was offered CPUs");
 }
+
+/// `n` guests, each sent to the Puyo 99 lobby.
+fn puyo99_guests(mgr: &mut Manager, n: ConnId) -> Vec<mpsc::Receiver<bytes::Bytes>> {
+    (1..=n)
+        .map(|conn| {
+            let rx = reg(mgr, conn);
+            hello(mgr, conn, &format!("P{conn}"));
+            mgr.handle(Command::Client { conn, msg: ClientMessage::JoinPuyo99 });
+            rx
+        })
+        .collect()
+}
+
+/// Makes the Puyo 99 lobby `id` due to fill.
+fn puyo99_due(mgr: &mut Manager, id: RoomId) {
+    let room = mgr.rooms.get_mut(&id).expect("the lobby");
+    room.puyo99.as_mut().expect("a Puyo 99 room").fill_at = Some(Instant::now());
+}
+
+#[test]
+fn puyo99_seats_everyone_in_one_unlisted_lobby_with_no_host() {
+    let mut mgr = new_mgr();
+    let mut rxs = puyo99_guests(&mut mgr, 3);
+    assert_eq!(mgr.rooms.len(), 1);
+    let info = last_lobby(&drain(&mut rxs[2])).expect("a lobby");
+    assert_eq!((info.players, info.settings.max_players), (3, config::PUYO99_PLAYERS));
+    let left = info.puyo99.expect("a Puyo 99 lobby");
+    assert!(left > config::PUYO99_WAIT_SECS - 5 && left <= config::PUYO99_WAIT_SECS, "{left} s left");
+    let first = last_lobby(&drain(&mut rxs[0])).expect("a lobby");
+    assert!(!first.is_host, "the first one in was made host");
+    assert!(mgr.public_room_list().is_empty(), "the lobby is listed");
+
+    mgr.handle(Command::Client { conn: 1, msg: ClientMessage::ToggleCountdown });
+    mgr.handle(Command::Client { conn: 1, msg: ClientMessage::SetTeam { team: Some(1) } });
+    mgr.handle(Command::Client { conn: 1, msg: ClientMessage::AddCpu });
+    mgr.tick(1.0 / 60.0, false);
+    let room = &mgr.rooms[&1];
+    assert!(matches!(room.phase, Phase::Lobby), "a player started it");
+    assert!(room.members.iter().all(|m| m.team.is_none() && m.cpu.is_none()));
+}
+
+#[test]
+fn puyo99_fills_with_cpus_of_all_kinds_when_due_and_starts() {
+    let mut mgr = new_mgr();
+    let mut rxs = puyo99_guests(&mut mgr, 2);
+    mgr.tick(1.0 / 60.0, false);
+    assert_eq!(mgr.rooms[&1].members.len(), 2, "filled before it was due");
+    puyo99_due(&mut mgr, 1);
+    mgr.tick(1.0 / 60.0, false);
+    let room = &mgr.rooms[&1];
+    assert_eq!(room.members.len(), usize::from(config::PUYO99_PLAYERS));
+    let cpus: Vec<_> = room.members.iter().filter_map(|m| m.cpu.as_ref()).collect();
+    assert_eq!(cpus.len(), 97);
+    // 97 picks at random leave out one of 6 characters about once in 10 million.
+    assert!(Style::ALL.iter().all(|&s| cpus.iter().any(|c| c.style == s)), "a character is missing");
+    assert!(Difficulty::ALL.iter().all(|&d| cpus.iter().any(|c| c.difficulty == d)), "a strength is missing");
+    let info = last_lobby(&drain(&mut rxs[0])).expect("a lobby");
+    assert_eq!((info.puyo99, info.players), (Some(0), config::PUYO99_PLAYERS));
+    assert!(info.countdown.is_some(), "no countdown");
+
+    // The one who comes now opens the next lobby; a disconnection stops nothing.
+    let _late = puyo99_guests_from(&mut mgr, 50);
+    assert_eq!(mgr.clients.room_of(50), Some(2));
+    mgr.handle(Command::Unregister { conn: 2 });
+    mgr.tick(6.0, false);
+    assert!(mgr.rooms[&1].game_running(), "the game did not start");
+    mgr.tick(1.0 / 60.0, false);
+    assert!(!mgr.rooms[&1].sim.paused, "a disconnection paused 98 others");
+}
+
+/// A guest numbered `conn`, sent to the Puyo 99 lobby.
+fn puyo99_guests_from(mgr: &mut Manager, conn: ConnId) -> mpsc::Receiver<bytes::Bytes> {
+    let rx = reg(mgr, conn);
+    hello(mgr, conn, &format!("P{conn}"));
+    mgr.handle(Command::Client { conn, msg: ClientMessage::JoinPuyo99 });
+    rx
+}
+
+#[test]
+fn a_full_puyo99_lobby_starts_without_waiting() {
+    let mut mgr = new_mgr();
+    let _rxs = puyo99_guests(&mut mgr, ConnId::from(config::PUYO99_PLAYERS));
+    assert_eq!(mgr.rooms.len(), 1);
+    mgr.tick(1.0 / 60.0, false);
+    let room = &mgr.rooms[&1];
+    assert!(matches!(room.phase, Phase::CountingDown(_)), "a full lobby still waits");
+    assert!(room.members.iter().all(|m| m.cpu.is_none()));
+}
+
+#[test]
+#[ignore = "prints what a tick of a Puyo 99 room of CPUs costs"]
+fn report_puyo99_cost() {
+    let mut mgr = new_mgr();
+    let _rxs = puyo99_guests(&mut mgr, 1);
+    puyo99_due(&mut mgr, 1);
+    mgr.tick(1.0 / 60.0, false);
+    mgr.tick(6.0, false);
+    assert!(mgr.rooms[&1].game_running());
+    let ticks = 60 * 60;
+    let mut times: Vec<f64> = (0..ticks)
+        .map(|_| {
+            let tick = std::time::Instant::now();
+            mgr.tick(1.0 / 60.0, true);
+            tick.elapsed().as_secs_f64() * 1000.0
+        })
+        .collect();
+    let average = times.iter().sum::<f64>() / f64::from(ticks);
+    times.sort_by(f64::total_cmp);
+    let alive = mgr.rooms[&1].sim.teams_alive().len();
+    let placed: u32 = mgr.rooms[&1].sim.pieces_placed.iter().sum();
+    println!(
+        "Puyo 99: {average:.2} ms per tick on average, p99 {:.2} ms, worst {:.2} ms; {alive} alive after a minute, {placed} pieces placed",
+        times[times.len() * 99 / 100],
+        times[times.len() - 1]
+    );
+}

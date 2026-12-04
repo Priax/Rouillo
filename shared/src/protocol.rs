@@ -6,7 +6,7 @@ use crate::board::{Board, IncomingGarbage, InputKind, Phase, PuyoType};
 use crate::cpu::{Difficulty, Style};
 use crate::room::{RoomSetting, RoomSettings};
 
-pub const PROTOCOL_VERSION: u32 = 15;
+pub const PROTOCOL_VERSION: u32 = 16;
 
 pub const MAX_CHAT_CHARS: usize = 200;
 pub const MAX_SPECTATORS: usize = 20;
@@ -124,6 +124,9 @@ pub struct LobbyInfo {
     /// What plays each seat that a CPU takes, in the order of `names`.
     pub cpus: Vec<Option<(Difficulty, Style)>>,
     pub spectators: u8,
+    /// In a Puyo 99 lobby, the seconds left before CPUs take the seats
+    /// nobody took: zero once they have.
+    pub puyo99: Option<u32>,
 }
 
 #[derive(Serialize, Deserialize, Encode, Decode, Clone, Debug, PartialEq, Eq)]
@@ -216,6 +219,8 @@ pub enum ClientMessage {
     ListRooms {
         on: bool,
     },
+    /// A seat in the Puyo 99 lobby that fills now, opened if none is.
+    JoinPuyo99,
 }
 
 /// An input as the client numbered and stamped it.

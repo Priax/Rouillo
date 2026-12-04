@@ -104,24 +104,55 @@ impl Manager {
     }
 
     pub(super) fn create_room(&mut self, conn: ConnId, name: &str) {
-        let Some(token) = self.clients.token_of(conn).cloned() else {
-            return;
-        };
+        let name = clean_name(name);
+        self.open_room(conn, |id, member| Room::new(id, name, vec![member], RoomSettings::default(), None));
+    }
+
+    /// A new room that `make` builds around `conn`, who leaves the one they
+    /// were in: its id, unless the server is closing.
+    fn open_room(&mut self, conn: ConnId, make: impl FnOnce(RoomId, Member) -> Room) -> Option<RoomId> {
+        let token = self.clients.token_of(conn).cloned()?;
         if self.closing {
             self.join_failed(conn, JOIN_MAINTENANCE);
-            return;
+            return None;
         }
         self.leave_current(conn);
         let id = self.next_id;
         self.next_id += 1;
         let user_id = self.clients.user_of(conn);
         let member = Member::present(token, conn, user_id, self.clients.display_name(conn));
-        let room = Room::new(id, clean_name(name), vec![member], RoomSettings::default(), None);
-        self.rooms.insert(id, room);
+        self.rooms.insert(id, make(id, member));
         self.clients.set_room(conn, Some(id));
         self.send_lobby(id);
         self.room_list_dirty = true;
         info!("Room #{id} créée (conn {conn})");
+        Some(id)
+    }
+
+    /// Seats `conn` in the Puyo 99 lobby that fills now, or in a new one.
+    pub(super) fn join_puyo99(&mut self, conn: ConnId) {
+        self.fill_puyo99();
+        let open = self.puyo99.filter(|id| self.rooms.get(id).is_some_and(|r| !r.fill_puyo99_done()));
+        if let Some(id) = open {
+            if self.rooms[&id].slot_of_conn(conn).is_none() {
+                self.complete_join(conn, id);
+            }
+            return;
+        }
+        if let Some(id) = self.open_room(conn, |id, member| Room::puyo99(id, member, Instant::now())) {
+            self.puyo99 = Some(id);
+        }
+    }
+
+    /// Starts the Puyo 99 lobby once it is full or waited long enough; the
+    /// next one to come opens another.
+    pub(super) fn fill_puyo99(&mut self) {
+        let Some(id) = self.puyo99.filter(|_| !self.closing) else { return };
+        let done = self.with_room(id, |room| room.fill_puyo99(Instant::now())).unwrap_or(true);
+        if done {
+            self.puyo99 = None;
+            self.send_lobby(id);
+        }
     }
 
     pub(super) fn set_setting(&mut self, conn: ConnId, setting: RoomSetting, dir: i32) {
@@ -208,7 +239,7 @@ impl Manager {
         let team = team.filter(|t| (1..=shared::MAX_TEAMS).contains(t));
         let changed = self
             .with_room(id, |room| {
-                let lobby = matches!(room.phase, Phase::Lobby) && room.series.is_none();
+                let lobby = matches!(room.phase, Phase::Lobby) && room.series.is_none() && room.puyo99.is_none();
                 match room.slot_of_conn(conn).filter(|_| lobby) {
                     Some(i) if room.members[i].team != team => {
                         room.members[i].team = team;
@@ -315,6 +346,7 @@ impl Manager {
         let restarted = self
             .with_room(id, |room| {
                 let ready = room.series.is_none()
+                    && room.puyo99.is_none()
                     && room.slot_of_conn(conn).is_some()
                     && matches!(room.phase, Phase::Playing)
                     && room.sim.finished

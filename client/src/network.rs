@@ -71,6 +71,9 @@ fn on_opened(state: &mut State, nav: &Nav, recovered: bool) {
     if let Some(id) = state.net.pending_join.take() {
         state.net.conn.send(&ClientMessage::JoinRoom { id });
     }
+    if std::mem::take(&mut state.net.pending_puyo99) {
+        state.net.conn.send(&ClientMessage::JoinPuyo99);
+    }
     if let Some(user_id) = state.net.pending_watch.take() {
         state.net.conn.send(&ClientMessage::WatchFriend { user_id });
     }
@@ -263,6 +266,10 @@ fn enter_lobby(state: &mut State, nav: &mut Nav, info: shared::LobbyInfo) {
         }
         None => state.room = Some(Room::new(info)),
     }
+    if let Some(room) = state.room.as_mut() {
+        let now = crate::connection::now_secs();
+        room.puyo99_fill_at = room.info.puyo99.map(|secs| now + f64::from(secs));
+    }
 }
 
 fn start_game(state: &mut State, nav: &mut Nav, game: u32, your_slot: u8, names: Vec<String>) {
@@ -283,7 +290,9 @@ fn process_message(state: &mut State, nav: &mut Nav, msg: ServerMessage) {
         ServerMessage::RoomList { rooms } => {
             state.rooms = rooms;
             if matches!(nav.current(), Screen::RoomLobby | Screen::Game) {
-                nav.apply(Transition::To(Screen::RoomBrowser));
+                // One who leaves Puyo 99 goes back where they asked for it.
+                let puyo99 = state.room.as_ref().is_some_and(|r| r.info.puyo99.is_some());
+                nav.apply(Transition::To(if puyo99 { Screen::PlayMenu } else { Screen::RoomBrowser }));
                 state.room = None;
             }
         }

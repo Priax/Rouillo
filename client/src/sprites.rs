@@ -1,4 +1,5 @@
 use std::f32::consts::TAU;
+use std::sync::LazyLock;
 
 use aero::draw::Draw;
 use aero::geom::Color;
@@ -76,33 +77,46 @@ fn lumps(kind: PuyoType) -> (f32, f32) {
     }
 }
 
-fn potato(draw: &mut Draw, p: &Puyo, (sx, sy): (f32, f32), dy: f32, color: Color) {
-    let (rx, ry) = p.radii();
-    let (cx, cy) = p.body_center();
-    let (a, b) = lumps(p.kind);
-    let points: Vec<(f32, f32)> = (0..OUTLINE_POINTS)
-        .map(|i| {
+/// Each kind's outline about the origin, for radii of 1: lumpy, and wider
+/// and flatter at the bottom, as if it sat. Made once.
+static OUTLINES: LazyLock<[[Vec2; OUTLINE_POINTS]; 6]> = LazyLock::new(|| {
+    let kinds = [PuyoType::Red, PuyoType::Blue, PuyoType::Yellow, PuyoType::Green, PuyoType::Purple, PuyoType::Garbage];
+    kinds.map(|kind| {
+        let (a, b) = lumps(kind);
+        std::array::from_fn(|i| {
             let t = i as f32 / OUTLINE_POINTS as f32 * TAU;
             let wobble = 1.0 + 0.045 * (2.0 * t + a).sin() + 0.03 * (3.0 * t + b).sin();
             let bottom = t.sin().max(0.0);
-            (
-                cx + t.cos() * rx * sx * wobble * (1.0 + 0.06 * bottom),
-                cy + dy + t.sin() * ry * sy * wobble * (1.0 - 0.1 * bottom),
-            )
+            vec2(t.cos() * wobble * (1.0 + 0.06 * bottom), t.sin() * wobble * (1.0 - 0.1 * bottom))
         })
-        .collect();
-    let mid = |i: usize| {
-        let (p, q) = (points[i % OUTLINE_POINTS], points[(i + 1) % OUTLINE_POINTS]);
-        ((p.0 + q.0) / 2.0, (p.1 + q.1) / 2.0)
-    };
+    })
+});
+
+/// The body's outline, through curves between the middles of its points.
+/// It is drawn about the origin and moved there by a transform: the same
+/// outline each frame lets the renderer keep its coverage for a puyo that
+/// stays put, where points moved by the puyo's position would differ.
+fn potato(draw: &mut Draw, p: &Puyo, (sx, sy): (f32, f32), dy: f32, color: Color) {
+    let (rx, ry) = p.radii();
+    let (cx, cy) = p.body_center();
+    let points = &OUTLINES[p.kind as usize];
+    let mid = |i: usize| (points[i % OUTLINE_POINTS] + points[(i + 1) % OUTLINE_POINTS]) / 2.0;
+    draw.push_transform(Affine2::from_scale_angle_translation(vec2(rx * sx, ry * sy), 0.0, vec2(cx, cy + dy)));
     draw.path(|path| {
-        path.move_to(Vec2::from(mid(0)));
+        path.move_to(mid(0));
         for i in 1..=OUTLINE_POINTS {
-            path.quad_to(Vec2::from(points[i % OUTLINE_POINTS]), Vec2::from(mid(i)));
+            path.quad_to(points[i % OUTLINE_POINTS], mid(i));
         }
         path.close();
     })
     .color(color.with_alpha(p.alpha));
+    draw.pop_transform();
+}
+
+/// A puyo too small for its outline and face to be seen: a disc of its colour.
+pub fn dot(draw: &mut Draw, p: &Puyo) {
+    let (cx, cy) = p.body_center();
+    draw.circle(vec2(cx, cy), p.radius * 0.95).color(p.base().with_alpha(p.alpha));
 }
 
 pub fn layer(draw: &mut Draw, p: &Puyo, layer: Layer) {

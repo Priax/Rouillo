@@ -311,10 +311,11 @@ fn client_samples() -> Vec<ClientMessage> {
         },
         ClientMessage::RemoveCpu { slot: 2 },
         ClientMessage::ListRooms { on: false },
+        ClientMessage::JoinPuyo99,
     ]
 }
 
-const CLIENT_VARIANTS: usize = 27;
+const CLIENT_VARIANTS: usize = 28;
 
 fn client_variant(m: &ClientMessage) -> usize {
     match m {
@@ -345,6 +346,7 @@ fn client_variant(m: &ClientMessage) -> usize {
         ClientMessage::SetCpu { .. } => 24,
         ClientMessage::RemoveCpu { .. } => 25,
         ClientMessage::ListRooms { .. } => 26,
+        ClientMessage::JoinPuyo99 => 27,
     }
 }
 
@@ -429,6 +431,7 @@ fn server_samples() -> Vec<ServerMessage> {
                 cpu_seats: true,
                 cpus: vec![None, Some((crate::cpu::Difficulty::Pro, crate::cpu::Style::Counter))],
                 spectators: 4,
+                puyo99: Some(120),
             },
         },
         ServerMessage::JoinFailed { reason: "x".into() },
@@ -513,7 +516,7 @@ fn protocol_digest() -> u64 {
     h.finish()
 }
 
-const PROTOCOL_DIGEST: (u32, u64) = (15, 3_126_118_982_314_659_291);
+const PROTOCOL_DIGEST: (u32, u64) = (16, 277028227941155535);
 
 #[test]
 fn protocol_changes_bump_the_version() {
