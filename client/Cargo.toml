@@ -10,17 +10,17 @@ rand = "0.10"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 ewebsock = { version = "0.8", features = ["tls"] }
-ehttp = "0.7"
+ehttp = { version = "0.8", default-features = false, features = ["rustls-ring"] }
 shared = { path = "../shared" }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_Registry"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_Registry"] }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-ehttp = { version = "0.7", features = ["streaming"] }
+ehttp = { version = "0.8", default-features = false, features = ["rustls-ring", "streaming"] }
 rodio = { version = "0.23", default-features = false, features = ["playback"] }
 rfd = "0.18"
 ed25519-dalek = "3"
