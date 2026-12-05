@@ -1,5 +1,7 @@
 /target
 *.txt
+# The fonts' licenses ship with them.
+!/assets/fonts/OFL-*.txt
 adresse_ip.txt
 dist/
 

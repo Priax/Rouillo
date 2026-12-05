@@ -103,30 +103,68 @@ impl Palette {
 }
 
 pub const GOLD: Color = Color::srgb(1.0, 0.8, 0.13);
-pub const SUCCESS: Color = Color::srgb(0.45, 0.88, 0.5);
 pub const DANGER: Color = Color::srgb(0.95, 0.42, 0.42);
 pub const WARNING: Color = Color::srgb(0.95, 0.62, 0.22);
 pub const WARNING_TEXT: Color = Color::srgb(1.0, 0.85, 0.6);
 pub const WARNING_BANNER: Color = Color::srgba(0.35, 0.18, 0.05, 0.96);
 pub const LINK: Color = Color::srgb(0.6, 0.8, 1.0);
 
-pub const SCRIM_LIGHT: Color = Color::srgba(0.0, 0.0, 0.0, 0.5);
-pub const SCRIM: Color = Color::srgba(0.0, 0.0, 0.0, 0.6);
-pub const SCRIM_DARK: Color = Color::srgba(0.0, 0.0, 0.0, 0.7);
-
 pub const RADIUS: f32 = 8.0;
 
-pub const HEADER_H: f32 = 110.0;
+/// The colors of the new look, from the Rouillo UI kit, for the screens already in it.
+pub mod paper {
+    use aero::geom::Color;
+
+    const fn channel(rgb: u32, shift: u32) -> f32 {
+        ((rgb >> shift) & 0xff) as f32 / 255.0
+    }
+
+    const fn hex(rgb: u32) -> Color {
+        Color::srgb(channel(rgb, 16), channel(rgb, 8), channel(rgb, 0))
+    }
+
+    pub const CANVAS: Color = hex(0xe3e6ee);
+    /// The grid over the canvas.
+    pub const CANVAS_LINE: Color = hex(0xd1d5e0);
+    /// The tilted sheet of each screen, and panels.
+    pub const PAPER: Color = hex(0xffffff);
+    /// The edges of green boxes, and their light fill.
+    pub const GREEN_LIGHT: Color = hex(0x8fdc7d);
+    /// The very pale ground of green panels.
+    pub const GREEN_WASH: Color = hex(0xdff3d6);
+    /// The back button.
+    pub const BLUE_LIGHT: Color = hex(0x8fb0ff);
+    /// A tab at rest, an empty gauge segment, a disabled button.
+    pub const PAPER_2: Color = hex(0xf2f3f8);
+    pub const INK: Color = hex(0x22213a);
+    pub const INK_2: Color = hex(0x4b4c66);
+    pub const INK_3: Color = hex(0x5a5c78);
+    /// The selection, and it alone.
+    pub const ACCENT: Color = hex(0xffd21f);
+    pub const SUCCESS: Color = hex(0x187a34);
+    pub const DANGER: Color = hex(0xb81f34);
+
+    /// A section's color, with the darker one its text is outlined in and its tiles are edged with.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct Hue {
+        pub base: Color,
+        pub shade: Color,
+    }
+
+    pub const GREEN: Hue = Hue { base: hex(0x35b23a), shade: hex(0x1c6b21) };
+    pub const YELLOW: Hue = Hue { base: hex(0xf2b70f), shade: hex(0x8a6200) };
+    pub const BLUE: Hue = Hue { base: hex(0x3a6ee0), shade: hex(0x1b3a8a) };
+    pub const PURPLE: Hue = Hue { base: hex(0x8d4fd6), shade: hex(0x4f2489) };
+    pub const RED: Hue = Hue { base: hex(0xe23a4e), shade: hex(0x8c1426) };
+}
 
 pub mod bar {
     use aero::geom::Color;
 
     pub const GREEN: Color = Color::srgb(0.53, 0.72, 0.05);
     pub const BLUE: Color = Color::srgb(0.2, 0.55, 0.85);
-    pub const PURPLE: Color = Color::srgb(0.52, 0.36, 0.86);
     pub const YELLOW: Color = Color::srgb(0.95, 0.66, 0.05);
     pub const RED: Color = Color::srgb(0.74, 0.14, 0.2);
-    pub const ORANGE: Color = Color::srgb(0.9, 0.42, 0.12);
 }
 
 /// The teams a lobby offers, from team 1. Above them, a team is one player.
@@ -144,29 +182,18 @@ pub mod size {
     pub const EMPHASIS: f32 = 24.0;
     pub const HEADING: f32 = 30.0;
     pub const TITLE: f32 = 48.0;
-    pub const HERO: f32 = 72.0;
-    pub const HUGE: f32 = 140.0;
 }
 
 pub mod game {
     use aero::geom::Color;
     use shared::PuyoType;
 
-    pub const BACKGROUND: Color = Color::srgb(0.07, 0.08, 0.15);
-    pub const PATTERN: Color = Color::srgba(0.55, 0.6, 1.0, 0.035);
-    pub const FRAME: Color = Color::srgb(0.62, 0.68, 0.95);
-    pub const FRAME_INNER: Color = Color::srgb(0.2, 0.22, 0.4);
-    pub const WELL: Color = Color::srgb(0.05, 0.05, 0.1);
     pub const WELL_LANE: Color = Color::srgba(1.0, 1.0, 1.0, 0.018);
     pub const WELL_DOT: Color = Color::srgba(0.6, 0.6, 1.0, 0.14);
-    pub const PANEL: Color = Color::srgb(0.1, 0.11, 0.2);
     pub const DEATH_CROSS: Color = Color::srgb(1.0, 0.3, 0.5);
     pub const GARBAGE_INK: Color = Color::srgb(0.3, 0.32, 0.42);
     pub const STAR: Color = Color::srgb(1.0, 0.78, 0.2);
     pub const MOON: Color = Color::srgb(0.95, 0.9, 0.6);
-    pub const TEXT_SHADOW: Color = Color::srgba(0.0, 0.0, 0.05, 0.75);
-    pub const ALL_CLEAR: Color = Color::srgb(1.0, 0.9, 0.3);
-    pub const DISCONNECT_SCRIM: Color = Color::srgba(0.5, 0.0, 0.0, 0.5);
     #[cfg(debug_assertions)]
     pub const DEBUG_NET: Color = Color::srgb(1.0, 0.0, 1.0);
     #[cfg(debug_assertions)]

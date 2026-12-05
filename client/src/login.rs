@@ -3,45 +3,30 @@ use shared::api::{Account, Auth, Credentials};
 use crate::connection::now_secs;
 use crate::nav::{Nav, Transition};
 use crate::state::{AuthField, AuthForm, AuthMode, Screen, Startup, State, MAX_PASSWORD_CHARS};
-use crate::ui::{self, widgets, Face, Gui, Rect, Status, Typeset, View, FILL};
+use crate::ui::{paper, widgets, Face, Gui, Hint, Rect, Sheet, Status, Typeset};
 use crate::{http, theme};
 
 const STARTUP_RETRY_SECS: f64 = 5.0;
 
+/// Where the form goes on the kit's screen: the tabs, then the fields, the message, and the buttons, down the middle
+/// of the sheet.
 struct AuthLayout {
-    cx: f32,
-    base_y: f32,
-    card: Rect,
     tabs: [Rect; 2],
     username: Rect,
     password: Rect,
+    status: f32,
     submit: Rect,
     guest: Rect,
 }
 
-/// The title and form are 520 high. When the window is lower, as when a
-/// phone's keyboard takes half of it, the focused field is kept in the middle.
-fn auth_layout(view: View, focused: AuthField) -> AuthLayout {
-    let (ww, wh) = view.size();
-    let cx = ww / 2.0;
-    let field_y = match focused {
-        AuthField::Username => 60.0,
-        AuthField::Password => 140.0,
-    };
-    let base_y = if wh >= 560.0 { wh / 2.0 - 160.0 } else { wh / 2.0 - field_y - 25.0 };
-    let field = |y: f32| Rect::centered_on(cx, y, 420.0, 50.0);
-
-    AuthLayout {
-        cx,
-        base_y,
-        card: Rect::centered_on(cx, base_y - 40.0, 520.0, 440.0),
-        tabs: Rect::centered_on(cx, base_y - 10.0, 460.0, 50.0).columns(20.0, [FILL, FILL]),
-        username: field(base_y + 60.0),
-        password: field(base_y + 140.0),
-        submit: Rect::centered_on(cx, base_y + 220.0, 360.0, 56.0),
-        guest: Rect::centered_on(cx, base_y + 296.0, 360.0, 50.0),
-    }
-}
+const AUTH: AuthLayout = AuthLayout {
+    tabs: [Rect::new(302.0, 104.0, 174.0, 44.0), Rect::new(484.0, 104.0, 174.0, 44.0)],
+    username: Rect::new(310.0, 168.0, 340.0, 50.0),
+    password: Rect::new(310.0, 234.0, 340.0, 50.0),
+    status: 307.0,
+    submit: Rect::new(350.0, 330.0, 260.0, 52.0),
+    guest: Rect::new(365.0, 404.0, 230.0, 44.0),
+};
 
 fn submit(form: &mut AuthForm) {
     if form.pending.is_some() {
@@ -134,9 +119,7 @@ pub fn update_auth(state: &mut State) -> Transition {
 }
 
 pub fn show(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, state: &mut State) -> Transition {
-    let pal = gui.stage.palette();
-    let layout = auth_layout(gui.stage.view(), state.auth_form.focused);
-    let AuthLayout { cx, base_y, .. } = layout;
+    let layout = AUTH;
     let form = &state.auth_form;
     let modes = [("Connexion", AuthMode::Login), ("Inscription", AuthMode::Register)];
     let loading = form.pending.is_some();
@@ -145,19 +128,21 @@ pub fn show(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, state: &mut State) -> Tran
         (false, AuthMode::Login) => "Se connecter",
         (false, AuthMode::Register) => "S'inscrire",
     };
+    let title = if form.mode == AuthMode::Login { "Connexion" } else { "Inscription" };
 
-    let mut canvas = gui.stage.screen_canvas(ui);
+    let sheet = Sheet::new(gui.stage.view(), gui.stage.since_entered());
+    let mut canvas = gui.stage.paper_canvas(ui);
     let ui = &mut *canvas;
-    ui.cx
-        .fonts
-        .write(ui.draw, Face::Display, "Rouillo")
-        .center(cx, base_y - 110.0)
-        .size(theme::size::HERO)
-        .color(pal.title);
-    ui::card(ui.draw, &pal, layout.card);
+    ui.draw.push_transform(sheet.transform());
+    let hints = [
+        Hint { key: "Tab", label: "Champ suivant", square: false },
+        Hint { key: "Entrée", label: "Valider", square: false },
+    ];
+    let hint = sheet.foot(ui, &hints);
+    sheet.paper(ui.draw);
     let mut chosen = None;
     for (&tab, (label, mode)) in layout.tabs.iter().zip(modes) {
-        if widgets::tab(ui, tab, label, form.mode == mode) {
+        if paper::tab(ui, tab, label, form.mode == mode) {
             chosen = Some(mode);
         }
     }
@@ -166,20 +151,34 @@ pub fn show(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, state: &mut State) -> Tran
     }
     let form = &mut state.auth_form;
     let name = widgets::field().placeholder("Nom d'utilisateur").max_chars(shared::MAX_USERNAME_CHARS);
-    let name = widgets::text_field(ui, gui, AuthField::Username, layout.username, name, &mut form.username);
+    let name = paper::field(ui, AuthField::Username, layout.username, name, &mut form.username);
     let password = widgets::field().placeholder("Mot de passe").max_chars(MAX_PASSWORD_CHARS).masked(true);
-    let password = widgets::text_field(ui, gui, AuthField::Password, layout.password, password, &mut form.password);
+    let password = paper::field(ui, AuthField::Password, layout.password, password, &mut form.password);
     if name.response.focused {
         form.focused = AuthField::Username;
     } else if password.response.focused {
         form.focused = AuthField::Password;
     }
-    let submitted =
-        widgets::button(ui, "submit", layout.submit, submit_label, !loading) || name.submitted || password.submitted;
-    let guest = widgets::button(ui, "guest", layout.guest, "Jouer en invité", true);
-    if let Some((msg, color)) = form.status.shown(&pal) {
-        ui.cx.fonts.write(ui.draw, Face::Text, msg).center(cx, base_y + 370.0).size(theme::size::LABEL).color(color);
+    let mut submitted = paper::button(ui, "submit", layout.submit, submit_label, (true, !loading))
+        || name.submitted
+        || password.submitted;
+    let guest = paper::button(ui, "guest", layout.guest, "Jouer en invité", (false, true));
+    if let Some((msg, color)) = form.status.shown_on_paper() {
+        ui.cx.fonts.write(ui.draw, Face::Text, msg).center(480.0, layout.status).size(20.0).color(color);
     }
+    sheet.head(ui.draw, &mut ui.cx.fonts, (title, None), theme::paper::BLUE);
+    match hint {
+        Some(0) => {
+            let next = match form.focused {
+                AuthField::Username => AuthField::Password,
+                AuthField::Password => AuthField::Username,
+            };
+            widgets::focus_field(ui, next);
+        }
+        Some(_) => submitted = true,
+        None => {}
+    }
+    ui.draw.pop_transform();
 
     if let Some(mode) = chosen {
         form.mode = mode;

@@ -1,8 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use aero::draw::Draw;
+use aero::geom::Color;
 use aero::input::{Event, KeyCode};
-use aero::math::Vec2;
+use aero::math::{vec2, Affine2, Vec2};
 use aero::{Cx, WindowConfig, WindowIcon};
 use shared::{config, ClientMessage};
 
@@ -34,11 +35,11 @@ mod network;
 mod pads;
 mod picker;
 mod profile;
-mod profile_about;
 mod profile_edit;
 mod ranked;
 mod replay;
 mod rooms;
+mod settings;
 mod solo;
 mod sprites;
 mod state;
@@ -64,8 +65,9 @@ use state::{Network, Screen, State};
 use tick::Tick;
 use ui::Rect;
 
-use crate::ui::{px, Gui, Typeset};
+use crate::ui::{Gui, Typeset};
 
+/// The invitation band's height, in the kit's units.
 const BANNER_H: f32 = 80.0;
 const MAINTENANCE_H: f32 = 30.0;
 /// How often the game updates without drawing while nothing moves, for the network's timers.
@@ -117,7 +119,7 @@ fn bind_typed(root: &mut Root, event: &Event) {
     let Event::Key { pressed: true, text: Some(text), .. } = event else { return };
     if matches!(root.nav.current(), Screen::Settings) {
         for c in text.chars() {
-            root.state.bindings_panel.type_char(c);
+            root.state.settings_screen.bindings.type_char(c);
         }
     }
 }
@@ -167,7 +169,7 @@ fn game_chat(tick: &Tick, state: &mut State) -> controls::Frame {
 
 /// Whether the gamepad drives the menus: everywhere but a board being played.
 fn pad_menus(state: &State, screen: &Screen) -> bool {
-    if state.bindings_panel.capturing() {
+    if state.settings_screen.bindings.capturing() {
         return false;
     }
 
@@ -191,13 +193,6 @@ fn pad_direction(pads: &Pads) -> Option<(f32, f32)> {
     .into_iter()
     .find(|(pad, _)| pads.pressed(*pad))
     .map(|(_, dir)| dir)
-}
-
-fn banner_buttons(ww: f32, wh: f32) -> (Rect, Rect) {
-    let band = Rect::new(0.0, wh - BANNER_H, ww, BANNER_H).inset([15.0, 30.0, 15.0, 0.0]);
-    let [accept, decline] = band.right_strip(240.0).columns(10.0, [px(120.0), px(110.0)]);
-
-    (accept, decline)
 }
 
 fn accept_invitation(state: &mut State) -> Transition {
@@ -278,6 +273,12 @@ fn update(cx: &mut Cx, root: &mut Root) {
     let pad_nav = pad_menus(state, nav.current());
     let finger = cx.input.fingers().first().map(|f| f.at);
     gui.stage.note_pointer(finger.or_else(|| cx.input.pointer()));
+    let pads = &state.input.pads;
+    if pads.any_pressed().is_some() || pads.pressed(Pad::Start) || pads.pressed(Pad::Select) {
+        gui.stage.use_pad();
+    } else if cx.input.pressed_keys().next().is_some() {
+        gui.stage.use_keys();
+    }
     if pad_nav && state.input.pads.pressed(Pad::South) {
         cx.press_focus(aero::WindowId::MAIN);
     }
@@ -295,7 +296,8 @@ fn update(cx: &mut Cx, root: &mut Root) {
     web::set_at_root(matches!(nav.current(), Screen::Title | Screen::Auth | Screen::Menu));
     #[cfg(target_arch = "wasm32")]
     let back = web::take_back() || back;
-    let tick = &Tick::new(&cx.input, dt, (back, cx.wants_text(aero::WindowId::MAIN)));
+    let tick = Tick::new(&cx.input, dt, (back, cx.wants_text(aero::WindowId::MAIN)));
+    let tick = &if nav.take_stale_keys() { tick.without_keys() } else { tick };
 
     let in_game = matches!(nav.current(), Screen::Game | Screen::Solo(_));
     let (touch_held, touch_pause) = state.input.touch.read(tick.input, view, in_game);
@@ -321,20 +323,23 @@ fn update(cx: &mut Cx, root: &mut Root) {
         Screen::Auth => login::update_auth(state),
         Screen::Menu => menu::update_menu(tick, state, false),
         Screen::PlayMenu => menu::update_menu(tick, state, true),
-        Screen::Settings => menu::update_settings(tick, state),
-        Screen::RoomBrowser => rooms::update_browser(tick, gui, state),
-        Screen::CreateRoom | Screen::JoinById => rooms::update_entry(tick),
+        Screen::Settings => settings::update(tick, state),
+        Screen::RoomBrowser => rooms::update_browser(tick, state),
+        Screen::MultiChoice => menu::update_multi(tick, state, false),
+        Screen::CreateRoom => menu::update_multi(tick, state, true),
+        Screen::JoinById => rooms::update_entry(tick, state),
         Screen::RoomLobby => {
-            rooms::update_lobby(tick, gui, state);
+            rooms::update_lobby(tick, state);
             Transition::Stay
         }
-        Screen::Profile(p) => profile::update_profile(tick, gui, state, p),
-        Screen::Friends(f) => friends::update_friends(tick, gui, state, f),
-        Screen::OtherProfile(p) => profile::update_other_profile(tick, gui, p),
+        Screen::Profile(p) => profile::update_profile(tick, state, p),
+        Screen::Friends(f) => friends::update_friends(tick, state, f),
+        Screen::OtherProfile(p) => profile::update_other_profile(tick, state, p),
+        Screen::SoloFoes => solo::foes::update(tick, state),
         Screen::SoloSetup => solo::update_setup(tick, state),
         Screen::Ranked => ranked::update(tick, state),
-        Screen::Leaderboard(board) => leaderboard::update(tick, gui, state, board),
-        Screen::Help(view) => help::update(tick, view),
+        Screen::Leaderboard(board) => leaderboard::update(tick, state, board),
+        Screen::Help(view) => help::update(tick, &state.input.pads, view),
         Screen::Solo(game) => solo::update_game(tick, state, game),
         Screen::Replay(viewer) => replay::update(tick, viewer),
         Screen::Game => update_online_game(tick, state),
@@ -343,6 +348,11 @@ fn update(cx: &mut Cx, root: &mut Root) {
     nav.apply(transition);
     if matches!(nav.current(), Screen::Menu) && !state.startup.title_seen {
         nav.apply(Transition::To(Screen::Title));
+    }
+    // The focused control belonged to the screen left, whatever left it, a key or the server: on the new one, it
+    // would take the keys.
+    if !gui.stage.shows(nav.current().id()) {
+        cx.clear_focus(aero::WindowId::MAIN);
     }
     let fade = if was_title { title::FADE } else { ui::TRANSITION };
     gui.stage.set_screen(nav.current().id(), nav.current().hue(), fade);
@@ -355,29 +365,35 @@ fn update(cx: &mut Cx, root: &mut Root) {
     cx.request_update_in(IDLE_BEAT);
 }
 
-/// The invitation along the bottom, over the screen.
+/// The invitation along the bottom, over the screen: an ink band with who invites to which room, and the buttons to
+/// join or ignore it.
 fn show_invitation(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, state: &mut State) -> Transition {
     let Some((ref from, _, ref room_name)) = state.pending_invitation else {
         return Transition::Stay;
     };
 
-    let pal = gui.stage.palette();
-    let (ww, wh) = gui.stage.view().size();
-    let band = Rect::new(0.0, wh - BANNER_H, ww, BANNER_H);
-    let msg = format!("{from} vous invite dans \"{room_name}\"");
-    let (accept_btn, decline_btn) = banner_buttons(ww, wh);
+    let view = gui.stage.view();
+    let scale = (view.w / 960.0).min(view.h / 540.0);
+    let size = vec2(view.w, view.h) / scale;
+    let band = Rect::new(0.0, size.y - BANNER_H, size.x, BANNER_H);
+    let middle = band.center().y;
+    let msg = format!("{from} vous invite dans « {room_name} »");
+    let ignore = Rect::new(band.right() - 20.0 - 130.0, middle - 21.0, 130.0, 42.0);
+    let join = Rect::new(ignore.x() - 12.0 - 150.0, ignore.y(), 150.0, 42.0);
 
     let (joined, ignored) = ui.layer(aero::draw::Layer::Popup, |ui| {
-        ui.interact(ui.id("invitation"), band, aero::ui::Sense::CLICK);
-        ui::banner(ui.draw, band, pal.banner, pal.accent, ui::Edge::Top);
-        ui.cx
-            .fonts
-            .write(ui.draw, Face::Text, &msg)
-            .left(20.0, band.y() + 40.0)
-            .size(theme::size::LABEL)
-            .color(pal.text);
-        let joined = ui::widgets::button(ui, "join invitation", accept_btn, "Rejoindre", true);
-        (joined, ui::widgets::button(ui, "ignore invitation", decline_btn, "Ignorer", true))
+        ui.draw.push_transform(Affine2::from_scale(Vec2::splat(scale)));
+        let screen = Rect::new(band.x() * scale, band.y() * scale, band.w() * scale, band.h() * scale);
+        ui.interact(ui.id("invitation"), screen, aero::ui::Sense::CLICK);
+        ui.draw.rect(band).color(theme::paper::INK);
+        ui.draw.rect(Rect::new(0.0, band.y(), band.w(), 4.0)).color(theme::paper::ACCENT);
+        let fonts = &mut ui.cx.fonts;
+        let msg = fonts.fit(Face::Rounded, &msg, 20.0, join.x() - 40.0);
+        fonts.write(ui.draw, Face::Rounded, &msg).left(20.0, middle).size(20.0).color(Color::WHITE);
+        let joined = ui::paper::panel_button(ui, "join invitation", join, "Rejoindre", (true, true));
+        let ignored = ui::paper::panel_button(ui, "ignore invitation", ignore, "Ignorer", (false, true));
+        ui.draw.pop_transform();
+        (joined, ignored)
     });
     if joined {
         return accept_invitation(state);
@@ -397,14 +413,16 @@ fn draw_frame(cx: &mut Cx, draw: &mut Draw, root: &mut Root) {
         Screen::Auth => transition = login::show(ui, gui, state),
         Screen::Menu => transition = menu::show_menu(ui, gui, state, false),
         Screen::PlayMenu => transition = menu::show_menu(ui, gui, state, true),
-        Screen::Settings => transition = menu::show_settings(ui, gui, state),
+        Screen::Settings => transition = settings::show(ui, gui, state),
         Screen::RoomBrowser => transition = rooms::show_browser(ui, gui, state),
-        Screen::CreateRoom => transition = rooms::show_create_room(ui, gui, state),
+        Screen::MultiChoice => transition = menu::show_multi(ui, gui, state, false),
+        Screen::CreateRoom => transition = menu::show_multi(ui, gui, state, true),
         Screen::JoinById => transition = rooms::show_join_by_id(ui, gui, state),
         Screen::RoomLobby => transition = rooms::show_lobby(ui, gui, state),
         Screen::Profile(p) => transition = profile::show_profile(ui, gui, state, p),
         Screen::Friends(f) => transition = friends::show_friends(ui, gui, state, f),
         Screen::OtherProfile(p) => transition = profile::show_other_profile(ui, gui, state, p),
+        Screen::SoloFoes => transition = solo::foes::show(ui, gui, state),
         Screen::SoloSetup => transition = solo::show_setup(ui, gui, state),
         Screen::Ranked => transition = ranked::show(ui, gui, state),
         Screen::Leaderboard(board) => transition = leaderboard::show(ui, gui, state, board),
@@ -448,7 +466,8 @@ fn draw_frame(cx: &mut Cx, draw: &mut Draw, root: &mut Root) {
         touch::draw_turn_hint(ui.draw, &mut ui.cx.fonts, view);
     }
     if !matches!(transition, Transition::Stay) {
-        nav.apply(transition);
+        ui.cx.clear_focus(aero::WindowId::MAIN);
+        nav.apply_drawn(transition);
         ui.cx.request_redraw();
     }
 }
@@ -493,7 +512,7 @@ fn draw_too_old_banner(draw: &mut Draw, fonts: &mut ui::Fonts, gui: &Gui, state:
 fn draw_warning_banner(draw: &mut Draw, stage: &ui::Stage, fonts: &mut ui::Fonts, text: &str) {
     let ww = stage.view().w;
 
-    ui::banner(draw, Rect::new(0.0, 0.0, ww, MAINTENANCE_H), theme::WARNING_BANNER, theme::WARNING, ui::Edge::Bottom);
+    ui::banner(draw, Rect::new(0.0, 0.0, ww, MAINTENANCE_H), theme::WARNING_BANNER, theme::WARNING);
     fonts
         .write(draw, Face::Text, text)
         .center(ww / 2.0, MAINTENANCE_H / 2.0)
@@ -515,7 +534,7 @@ fn draw_reconnect_banner(ui: &mut aero::ui::Ui<'_>, gui: &Gui, state: &State, sc
     let msg = format!("Reconnexion{dots} (tentative {attempts}, {secs_left:.0}s restantes)");
 
     let (draw, fonts) = (&mut *ui.draw, &mut ui.cx.fonts);
-    ui::banner(draw, Rect::new(0.0, 0.0, ww, 46.0), theme::WARNING_BANNER, theme::WARNING, ui::Edge::Bottom);
+    ui::banner(draw, Rect::new(0.0, 0.0, ww, 46.0), theme::WARNING_BANNER, theme::WARNING);
     fonts.write(draw, Face::Text, &msg).center(ww / 2.0, 22.0).size(theme::size::LABEL).color(theme::WARNING_TEXT);
 }
 

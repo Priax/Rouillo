@@ -22,6 +22,8 @@ pub enum Screen {
     Menu,
     PlayMenu,
     Settings,
+    /// Multiplayer's question over the play menu: create a room or join one.
+    MultiChoice,
     RoomBrowser,
     CreateRoom,
     JoinById,
@@ -30,6 +32,7 @@ pub enum Screen {
     Profile(Box<ProfileData>),
     Friends(Box<FriendsData>),
     OtherProfile(Box<OtherProfileData>),
+    SoloFoes,
     SoloSetup,
     Solo(Box<crate::solo::SoloGame>),
     Ranked,
@@ -41,19 +44,31 @@ pub enum Screen {
 impl Screen {
     /// Tells screens of different kinds apart.
     pub fn id(&self) -> usize {
+        // A box opened over a screen keeps it as it is, without bringing it in again.
+        let under = match self {
+            Self::MultiChoice | Self::CreateRoom => &Self::PlayMenu,
+            Self::JoinById => &Self::RoomBrowser,
+            other => other,
+        };
         let mut hasher = DefaultHasher::new();
-        std::mem::discriminant(self).hash(&mut hasher);
+        std::mem::discriminant(under).hash(&mut hasher);
         hasher.finish() as usize
     }
 
     pub fn hue(&self) -> f32 {
         match self {
-            Self::Title | Self::Auth | Self::Menu | Self::PlayMenu | Self::Help(_) => hue::PURPLE,
-            Self::RoomBrowser
+            Self::Title
+            | Self::Auth
+            | Self::Menu
+            | Self::PlayMenu
+            | Self::MultiChoice
             | Self::CreateRoom
+            | Self::Help(_) => hue::PURPLE,
+            Self::RoomBrowser
             | Self::JoinById
             | Self::RoomLobby
             | Self::Game
+            | Self::SoloFoes
             | Self::SoloSetup
             | Self::Solo(_)
             | Self::Ranked
@@ -135,7 +150,12 @@ pub struct FriendsData {
     pub confirm_remove: Option<Uuid>,
     pub action_pending: Option<Done>,
     pub action_status: Status,
-    pub pages: [crate::ui::Pager; 3],
+    /// The tab shown: friends, received, sent, then the results.
+    pub tab: usize,
+    /// The row with the band, in the whole list.
+    pub cursor: usize,
+    /// Whether the search field has the keyboard, so the arrows and Enter are its own.
+    pub typing: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -309,6 +329,12 @@ pub struct Room {
     pub cpu_edit: Option<(usize, usize)>,
     /// The first row in sight of the lobby's players list.
     pub players_first: usize,
+    /// The rule with the band, moved by Up and Down.
+    pub rule_row: usize,
+    /// The row with the band in the CPU's editor.
+    pub cpu_row: usize,
+    /// The portrait under the cursor while the CPU's character is picked on the grid.
+    pub cpu_picking: Option<usize>,
     /// In a Puyo 99 lobby, when CPUs take the seats left, as `now_secs` counts.
     pub puyo99_fill_at: Option<f64>,
 }
@@ -325,6 +351,9 @@ impl Room {
             sizing: false,
             cpu_edit: None,
             players_first: 0,
+            rule_row: 0,
+            cpu_row: 0,
+            cpu_picking: None,
             puyo99_fill_at: None,
         }
     }
@@ -645,6 +674,8 @@ pub struct Network {
     pub pending_watch: Option<Uuid>,
     /// A seat in the Puyo 99 lobby, asked once the link opens.
     pub pending_puyo99: bool,
+    /// A room of the player's own, asked once the link opens.
+    pub pending_create: bool,
     /// The time before which no background connection is tried.
     pub next_link_at: f64,
     /// Whether the server pushes the room list on this connection.
@@ -662,7 +693,10 @@ pub struct State {
     pub rooms: Vec<RoomInfo>,
     /// The room this player is in: dropped as a whole on leaving it.
     pub room: Option<Room>,
-    pub room_pager: crate::ui::Pager,
+    /// The room with the band in the list, in the order shown.
+    pub room_cursor: usize,
+    /// The answer chosen in Multiplayer's box: 0 creates a room, 1 joins one.
+    pub multi_choice: usize,
     pub text_input: String,
     pub notice: Status,
     pub auth: Option<Auth>,
@@ -673,7 +707,7 @@ pub struct State {
     pub outdated: bool,
     pub input: Input,
     pub net: Network,
-    pub bindings_panel: crate::bindings_panel::BindingsPanel,
+    pub settings_screen: crate::settings::SettingsScreen,
     pub solo: crate::solo::Solo,
     pub replay_loading: Option<crate::replay::Loading>,
 }
@@ -685,7 +719,8 @@ impl State {
             settings: Settings::load(),
             rooms: Vec::new(),
             room: None,
-            room_pager: crate::ui::Pager::default(),
+            room_cursor: 0,
+            multi_choice: 0,
             text_input: String::new(),
             notice: Status::Empty,
             auth: None,
@@ -705,13 +740,14 @@ impl State {
                 pending_join: None,
                 pending_watch: None,
                 pending_puyo99: false,
+                pending_create: false,
                 next_link_at: 0.0,
                 rooms_listed: true,
                 opened_elsewhere: false,
                 too_old: false,
                 maintenance: false,
             },
-            bindings_panel: crate::bindings_panel::BindingsPanel::default(),
+            settings_screen: crate::settings::SettingsScreen::default(),
             solo: crate::solo::Solo::new(),
             replay_loading: None,
         }

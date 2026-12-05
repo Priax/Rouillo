@@ -21,6 +21,13 @@ impl<'a> Tick<'a> {
         !self.typing && self.input.was_pressed(key)
     }
 
+    /// Ignores this frame's keys, which an earlier screen already used.
+    pub const fn without_keys(mut self) -> Self {
+        self.back = false;
+        self.typing = true;
+        self
+    }
+
     pub const fn typing(&self) -> bool {
         self.typing
     }

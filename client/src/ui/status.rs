@@ -1,6 +1,6 @@
 use aero::geom::Color;
 
-use crate::theme::{self, Palette};
+use crate::theme;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Status {
@@ -28,12 +28,13 @@ impl Status {
         *self = Self::Empty;
     }
 
-    pub fn shown(&self, pal: &Palette) -> Option<(&str, Color)> {
+    /// Returns the message and its color on paper, if there is one.
+    pub fn shown_on_paper(&self) -> Option<(&str, Color)> {
         match self {
             Self::Empty => None,
-            Self::Info(m) => Some((m, pal.text_muted)),
-            Self::Success(m) => Some((m, theme::SUCCESS)),
-            Self::Error(m) => Some((m, theme::DANGER)),
+            Self::Info(m) => Some((m, theme::paper::INK_2)),
+            Self::Success(m) => Some((m, theme::paper::SUCCESS)),
+            Self::Error(m) => Some((m, theme::paper::DANGER)),
         }
     }
 }
@@ -44,11 +45,10 @@ mod tests {
 
     #[test]
     fn the_kind_of_message_decides_its_colour() {
-        let pal = Palette::new(theme::hue::PURPLE);
-        assert_eq!(Status::Empty.shown(&pal), None);
-        let colour = |s: Status| s.shown(&pal).map(|(_, c)| c);
-        assert_eq!(colour(Status::error("Erreur réseau")), Some(theme::DANGER));
-        assert_eq!(colour(Status::success("Demande envoyée !")), Some(theme::SUCCESS));
-        assert_eq!(colour(Status::info("Erreur n'est qu'un mot ici")), Some(pal.text_muted));
+        assert_eq!(Status::Empty.shown_on_paper(), None);
+        let colour = |s: Status| s.shown_on_paper().map(|(_, c)| c);
+        assert_eq!(colour(Status::error("Erreur réseau")), Some(theme::paper::DANGER));
+        assert_eq!(colour(Status::success("Demande envoyée !")), Some(theme::paper::SUCCESS));
+        assert_eq!(colour(Status::info("Erreur n'est qu'un mot ici")), Some(theme::paper::INK_2));
     }
 }

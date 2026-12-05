@@ -1,17 +1,23 @@
 use aero::edit::TextField;
+use aero::ui::Ui;
 use shared::api::{NewPassword, Password, Rename};
 
 use crate::http::{self, Done};
 use crate::state::MAX_PASSWORD_CHARS;
-use crate::theme;
+use crate::theme::paper;
 use crate::tick::Tick;
-use crate::ui::{widgets, Face, Gui, Label, Rect, Status, Typeset, FILL};
+use crate::ui::paper::{self as sheet_paper, modal_frame, panel_button, Sheet};
+use crate::ui::{widgets, Face, Rect, Status, Typeset};
 
 const MIN_PASSWORD: usize = 8;
-const FIELD_W: f32 = 460.0;
+/// The modal, in the kit's units: its width, where its body starts under the title, and its rows.
+const WIDTH: f32 = 520.0;
+const PAD: f32 = 24.0;
+const TOP: f32 = 80.0;
+const CHOICE_STEP: f32 = 60.0;
+const WARNING_H: f32 = 34.0;
 const FIELD_H: f32 = 46.0;
-const FIELD_STEP: f32 = 88.0;
-const TOP: f32 = 230.0;
+const FIELD_STEP: f32 = 82.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Page {
@@ -29,11 +35,10 @@ enum Choice {
     Password,
     LogoutAll,
     Delete,
-    Back,
 }
 
 impl Choice {
-    const ALL: [Self; 5] = [Self::Username, Self::Password, Self::LogoutAll, Self::Delete, Self::Back];
+    const ALL: [Self; 4] = [Self::Username, Self::Password, Self::LogoutAll, Self::Delete];
 
     const fn label(self) -> &'static str {
         match self {
@@ -41,13 +46,7 @@ impl Choice {
             Self::Password => "Changer le mot de passe",
             Self::LogoutAll => "Se déconnecter de partout",
             Self::Delete => "Supprimer le compte",
-            Self::Back => "Retour",
         }
-    }
-
-    fn rect(self, cx: f32) -> Rect {
-        let i = Self::ALL.iter().position(|&c| c == self).unwrap_or(0);
-        Rect::centered_on(cx, TOP, 360.0, 0.0).nth_row(i, 54.0, 20.0)
     }
 }
 
@@ -180,18 +179,14 @@ impl AccountForm {
     }
 }
 
-fn field_rect(cx: f32, page: Page, i: usize) -> Rect {
-    let top = if page == Page::Delete { TOP + 70.0 } else { TOP + 30.0 };
-    Rect::centered_on(cx, top, FIELD_W, 0.0).nth_row(i, FIELD_H, FIELD_STEP - FIELD_H)
-}
-
-fn buttons(cx: f32, form: &AccountForm) -> (Rect, Rect) {
-    let y = match form.page {
-        Page::LogoutAll => TOP + 90.0,
-        _ => field_rect(cx, form.page, form.labels().len()).y(),
+/// The modal for `page`, in the kit's units: as tall as what it holds, in the middle of the sheet.
+fn modal_rect(page: Page, fields: usize) -> Rect {
+    let body = match page {
+        Page::Choose => Choice::ALL.len() as f32 * CHOICE_STEP + 30.0,
+        _ => warning(page).map_or(0.0, |_| WARNING_H) + fields as f32 * FIELD_STEP + 64.0,
     };
-    let [confirm, back] = Rect::centered_on(cx, y, 480.0, 54.0).columns(20.0, [FILL, FILL]);
-    (confirm, back)
+    let h = TOP + body + 20.0;
+    Rect::new(480.0 - WIDTH / 2.0, 270.0 - h / 2.0, WIDTH, h)
 }
 
 const fn confirm_label(page: Page) -> &'static str {
@@ -226,52 +221,66 @@ pub fn update(tick: &Tick, form: &mut AccountForm) -> Outcome {
     Outcome::Stay
 }
 
-pub fn show(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, form: &mut AccountForm, token: Option<String>) -> Outcome {
-    let pal = gui.stage.palette();
-    let cx = gui.stage.view().w / 2.0;
-    let choosing = form.page == Page::Choose;
-    let (confirm_btn, cancel_btn) = buttons(cx, form);
+/// Shows the form in the kit's modal over `sheet`: the choices, or a page's fields and buttons.
+pub fn show(ui: &mut Ui<'_>, sheet: &Sheet, form: &mut AccountForm, token: Option<String>) -> Outcome {
+    let labels = form.labels();
+    let modal = modal_rect(form.page, labels.len());
+    let title = match form.page {
+        Page::Choose => "Compte",
+        Page::Username => Choice::Username.label(),
+        Page::Password => Choice::Password.label(),
+        Page::LogoutAll => Choice::LogoutAll.label(),
+        Page::Delete => Choice::Delete.label(),
+    };
+    let closed = modal_frame(ui, sheet, modal, title);
+    let (left, width) = (modal.x() + PAD, modal.w() - 2.0 * PAD);
     let busy = form.pending.is_some();
-    let confirm = Label::busy_or(busy, confirm_label(form.page));
-    let warning_color = if form.page == Page::Delete { theme::DANGER } else { pal.text_dim };
-    let status_y = if choosing { TOP - 40.0 } else { confirm_btn.y() + confirm_btn.h() + 26.0 };
 
     let mut chosen = None;
+    let mut status_at = (left, modal.bottom() - 20.0 - 22.0);
     let (mut confirmed, mut cancelled) = (false, false);
-    if choosing {
-        for choice in Choice::ALL {
-            if widgets::button(ui, choice.label(), choice.rect(cx), choice.label(), true) {
+    if form.page == Page::Choose {
+        for (i, choice) in Choice::ALL.into_iter().enumerate() {
+            let rect = Rect::new(left, modal.y() + TOP + i as f32 * CHOICE_STEP, width, CHOICE_STEP - 12.0);
+            if panel_button(ui, choice.label(), rect, choice.label(), (false, true)) {
                 chosen = Some(choice);
             }
         }
     } else {
+        let mut y = modal.y() + TOP;
         if let Some(text) = warning(form.page) {
+            let color = if form.page == Page::Delete { paper::DANGER } else { paper::INK_2 };
             let fonts = &mut ui.cx.fonts;
-            fonts.write(ui.draw, Face::Text, text).center(cx, TOP + 20.0).size(theme::size::LABEL).color(warning_color);
+            fonts.write(ui.draw, Face::Text, text).left(left, y + 8.0).size(17.0).color(color);
+            y += WARNING_H;
         }
-        if !ui.cx.wants_keyboard() {
+        if !ui.cx.wants_keyboard() && !labels.is_empty() {
             widgets::focus_field(ui, ("account field", form.focused));
         }
-        for (i, label) in form.labels().iter().enumerate() {
-            let rect = field_rect(cx, form.page, i);
-            ui.cx
-                .fonts
-                .write(ui.draw, Face::Text, label)
-                .left(rect.x(), rect.y() - 15.0)
-                .size(theme::size::LABEL)
-                .color(pal.text_dim);
-            let field = form.field(i);
-            let typed = widgets::text_field(ui, gui, ("account field", i), rect, field, form.input_mut(i));
+        for (i, label) in labels.iter().enumerate() {
+            let rect = Rect::new(left, y + 22.0, width, FIELD_H);
+            let fonts = &mut ui.cx.fonts;
+            fonts.write(ui.draw, Face::Rounded, label).left(left, y + 8.0).size(19.0).color(paper::INK_2);
+            let typed = sheet_paper::field(ui, ("account field", i), rect, form.field(i), form.input_mut(i));
             if typed.response.focused {
                 form.focused = i;
             }
             confirmed |= typed.submitted;
+            y += FIELD_STEP;
         }
-        confirmed |= widgets::button(ui, "confirm", confirm_btn, confirm, !busy);
-        cancelled = widgets::button(ui, "cancel", cancel_btn, "Annuler", true);
+        let confirm = Rect::new(modal.right() - PAD - 170.0, y + 10.0, 170.0, 44.0);
+        let cancel = Rect::new(confirm.x() - 12.0 - 130.0, confirm.y(), 130.0, 44.0);
+        cancelled = panel_button(ui, "cancel", cancel, "Annuler", (false, !busy));
+        let label = if busy { "Envoi…" } else { confirm_label(form.page) };
+        confirmed |= panel_button(ui, "confirm", confirm, label, (true, !busy));
+        status_at = (left, confirm.center().y);
     }
-    if let Some((msg, color)) = form.status.shown(&pal) {
-        ui.cx.fonts.write(ui.draw, Face::Text, msg).center(cx, status_y).size(theme::size::LABEL).color(color);
+    if let Some((msg, color)) = form.status.shown_on_paper() {
+        let fonts = &mut ui.cx.fonts;
+        let room =
+            if form.page == Page::Choose { width } else { modal.right() - PAD - 170.0 - 12.0 - 130.0 - 16.0 - left };
+        let msg = fonts.fit(Face::Text, msg, 17.0, room);
+        fonts.write(ui.draw, Face::Text, &msg).left(status_at.0, status_at.1).size(17.0).color(color);
     }
 
     match chosen {
@@ -279,12 +288,14 @@ pub fn show(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, form: &mut AccountForm, to
         Some(Choice::Password) => form.show(Page::Password),
         Some(Choice::LogoutAll) => form.show(Page::LogoutAll),
         Some(Choice::Delete) => form.show(Page::Delete),
-        Some(Choice::Back) => return Outcome::Close,
         None => {}
+    }
+    if closed && !busy {
+        return Outcome::Close;
     }
     if confirmed {
         form.submit(token);
-    } else if cancelled && form.pending.is_none() {
+    } else if cancelled {
         form.show(Page::Choose);
     }
     Outcome::Stay

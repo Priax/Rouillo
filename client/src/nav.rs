@@ -18,11 +18,13 @@ pub enum Transition {
 pub struct Nav {
     current: Screen,
     below: Vec<Screen>,
+    /// The screen changed while drawing, on a key the next update still sees.
+    stale_keys: bool,
 }
 
 impl Nav {
     pub const fn new(current: Screen) -> Self {
-        Self { current, below: Vec::new() }
+        Self { current, below: Vec::new(), stale_keys: false }
     }
 
     pub const fn current(&self) -> &Screen {
@@ -43,6 +45,18 @@ impl Nav {
             Transition::Push(screen) => self.below.push(std::mem::replace(&mut self.current, screen)),
             Transition::Pop => self.current = self.below.pop().unwrap_or(Screen::Menu),
         }
+    }
+
+    /// Like [`Nav::apply`], for a transition from drawing. Aero clears the keys pressed only after the next update, so
+    /// that update must not give them to the new screen: the Enter that opened it would also act on it.
+    pub fn apply_drawn(&mut self, transition: Transition) {
+        self.stale_keys |= !matches!(transition, Transition::Stay);
+        self.apply(transition);
+    }
+
+    /// Returns `true` once after [`Nav::apply_drawn`] changed the screen.
+    pub fn take_stale_keys(&mut self) -> bool {
+        std::mem::take(&mut self.stale_keys)
     }
 
     /// Drops what belonged to an account that is gone.
@@ -69,6 +83,16 @@ mod tests {
 
     fn is_menu(nav: &Nav) -> bool {
         matches!(nav.current, Screen::Menu)
+    }
+
+    #[test]
+    fn a_screen_changed_while_drawing_skips_the_keys_once() {
+        let mut nav = Nav::new(Screen::Menu);
+        nav.apply_drawn(Transition::Stay);
+        assert!(!nav.take_stale_keys());
+        nav.apply_drawn(Transition::To(Screen::PlayMenu));
+        assert!(nav.take_stale_keys());
+        assert!(!nav.take_stale_keys());
     }
 
     #[test]

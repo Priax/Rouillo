@@ -1,34 +1,25 @@
-mod bar;
 mod button;
-mod controls;
 mod deco;
 mod fonts;
-mod layout;
 mod look;
-mod modal;
 mod pager;
-mod panel;
+pub mod paper;
+pub mod rows;
 mod screen;
 mod status;
-mod stepper;
 mod text;
-mod triangles;
 mod view;
 pub mod widgets;
 
 pub use aero::geom::Rect;
 use aero::path::{Cap, Join, Stroke};
-pub use button::{Icon, Label};
-pub use deco::{banner, card, divider, list_row, pills_ending_at, portrait, Edge, Persona, Pill};
+pub use button::Icon;
+pub use deco::banner;
 pub use fonts::{faces, register as register_fonts, Face, Fonts, Typeset};
-pub use layout::{px, Frame, ListCard, Size, FILL};
 pub use look::Look;
-pub use modal::Modal;
-pub use pager::{page_count, Pager, PAGER_H};
-pub use panel::{action_row, card_body, card_height, panel_card, SettingsGrid, SettingsPanel, TILE_H};
+pub use pager::{page_count, Pager};
+pub use paper::{Hint, Sheet};
 pub use status::Status;
-pub use stepper::StepperPlace;
-pub use triangles::Triangles;
 pub use view::{View, REFERENCE};
 
 /// A stroke with flat ends and pointed corners, bevelled where a corner would point past 10 half widths.
@@ -56,11 +47,20 @@ const DOT_STEP: f64 = 0.5;
 pub struct Gui {
     pub stage: Stage,
     pub images: crate::images::Images,
+    pub title: crate::title::Field,
+    pub tiles: crate::menu::Tiles,
+    pub play_tiles: crate::menu::Tiles,
 }
 
 impl Gui {
     pub fn new() -> Self {
-        Self { stage: Stage::default(), images: crate::images::Images::default() }
+        Self {
+            stage: Stage::default(),
+            images: crate::images::Images::default(),
+            title: crate::title::Field::default(),
+            tiles: crate::menu::Tiles::default(),
+            play_tiles: crate::menu::Tiles::default(),
+        }
     }
 }
 
@@ -115,6 +115,11 @@ impl Stage {
         self.palette = Palette::new(self.hue);
     }
 
+    /// Returns `true` if `screen` is the screen shown, as [`Stage::set_screen`] last told.
+    pub fn shows(&self, screen: usize) -> bool {
+        self.screen == Some(screen)
+    }
+
     /// Tells which screen is shown, and its section's hue. A change of
     /// screen starts a transition of `fade` seconds: the new one fades and
     /// slides in while the palette moves to its hue, both along the same
@@ -149,6 +154,11 @@ impl Stage {
         Look { palette: self.palette }
     }
 
+    /// The seconds since the current screen came in; very large for the first one, which shows up at once.
+    pub fn since_entered(&self) -> f32 {
+        (self.time - self.entered_at).min(1e6) as f32
+    }
+
     /// Whether a screen is still coming in.
     pub fn transitioning(&self) -> bool {
         self.transition() < 1.0
@@ -161,6 +171,11 @@ impl Stage {
 
     pub fn time(&self) -> f64 {
         self.time
+    }
+
+    /// The seconds since the last frame, at most a tenth.
+    pub fn dt(&self) -> f32 {
+        self.dt
     }
 
     pub fn palette(&self) -> Palette {
@@ -179,9 +194,13 @@ impl Stage {
         }
     }
 
-    /// The gamepad steers until the mouse moves.
+    /// The gamepad steers until the mouse moves or a key is pressed.
     pub fn use_pad(&mut self) {
         self.pad = true;
+    }
+
+    pub fn use_keys(&mut self) {
+        self.pad = false;
     }
 
     pub fn pad_active(&self) -> bool {

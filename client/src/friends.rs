@@ -1,171 +1,66 @@
+//! The friends, the requests and the search, on the paper sheet: a search field on top, the kit's tabs for each list,
+//! and the list as the room browser's, with each row's buttons on its right.
+
 use std::collections::HashMap;
 
-use aero::draw::Draw;
 use aero::image::Image;
+use aero::input::KeyCode;
+use aero::math::vec2;
+use aero::ui::{Role, Ui};
+use aero::widgets::control;
 use shared::api::{Friend, FriendRequest, Uuid};
 
+use crate::http;
 use crate::images::Images;
 use crate::nav::Transition;
 use crate::state::{FriendsData, Screen, State};
+use crate::theme::paper;
 use crate::tick::Tick;
-use crate::ui::{
-    self, divider, list_row, page_count, px, widgets, Face, Fonts, Frame, Gui, Label, Pager, Pill, Rect, Stage, Status,
-    Typeset, View,
-};
-use crate::{http, theme};
+use crate::ui::paper::{panel, panel_button, portrait, Sheet};
+use crate::ui::widgets::{self, sounds};
+use crate::ui::{Face, Gui, Hint, Rect, Status, Typeset};
 
-const FIELD_H: f32 = 44.0;
-const RESULTS_TOP: f32 = 128.0;
-const RESULT_ROW_H: f32 = 44.0;
-const MAX_SEARCH_RESULTS: usize = 4;
-const ADD_STATUS_Y: f32 = 330.0;
-const COLUMNS_TOP: f32 = 344.0;
-const CARD_TITLE_H: f32 = 50.0;
-const ROW_H: f32 = 48.0;
-const MAX_ROWS: usize = 5;
-const COL_W: f32 = 360.0;
-const COL_GAP: f32 = 30.0;
-const SMALL_BTN_H: f32 = 32.0;
-const COL_GAP_UPRIGHT: f32 = 16.0;
-const AVATAR_R: f32 = 15.0;
-const AVATAR_ROOM: f32 = 2.0 * AVATAR_R + 10.0;
+/// The search field and its two buttons.
+const SEARCH: Rect = Rect::new(40.0, 100.0, 520.0, 50.0);
+const SEARCH_BUTTON: Rect = Rect::new(576.0, 100.0, 170.0, 50.0);
+const REFRESH: Rect = Rect::new(762.0, 100.0, 158.0, 50.0);
+const TABS_Y: f32 = 166.0;
+/// The list's panel, and its rows inside its rim and padding.
+const PANEL: Rect = Rect::new(40.0, 222.0, 880.0, 224.0);
+const INSET: f32 = 11.0;
+const ROW_H: f32 = 50.0;
+const PER_PAGE: usize = 4;
+const BUTTON_W: f32 = 130.0;
+const BUTTON_H: f32 = 36.0;
+const PORTRAIT: f32 = 34.0;
 
-/// How many friends a column lists per page: as many as fit above the
-/// bottom buttons, with a row left for the pager. Upright, the three
-/// columns are stacked and share that height.
-pub fn rows_for(view: View) -> usize {
-    let room = back_btn(view).y() - 8.0 - COLUMNS_TOP;
-    let card_h = if view.portrait() { (room - 2.0 * COL_GAP_UPRIGHT) / 3.0 } else { room };
-    let list_h = card_h - CARD_TITLE_H - 6.0 - 10.0;
-    ((list_h / ROW_H) as usize).saturating_sub(1).clamp(1, MAX_ROWS)
-}
+/// The tabs, in order; the results' shows once a search found someone.
+const FRIENDS: usize = 0;
+const RECEIVED: usize = 1;
+const SENT: usize = 2;
+const RESULTS: usize = 3;
 
-/// A column's card: three side by side, or stacked when upright.
-fn column_card(view: View, col: usize) -> Rect {
-    let h = CARD_TITLE_H + 6.0 + (rows_for(view) + 1) as f32 * ROW_H + 10.0;
-    let band = Rect::new(0.0, COLUMNS_TOP, view.w, h);
-    if view.portrait() {
-        return band.inset([0.0, 20.0, 0.0, 20.0]).nth_row(col, h, COL_GAP_UPRIGHT);
+fn entries(f: &FriendsData, tab: usize) -> &[Friend] {
+    match tab {
+        FRIENDS => &f.friends,
+        RECEIVED => &f.received,
+        SENT => &f.sent,
+        _ => &f.search_results,
     }
-    let cards = band.centered(3.0 * COL_W + 2.0 * COL_GAP, h);
-    cards.columns(COL_GAP, [px(COL_W); 3])[col]
 }
 
-/// The card under its title: the rows, then the pager.
-fn card_list(card: Rect) -> Rect {
-    card.below(CARD_TITLE_H + 6.0)
-}
-
-fn list_top(card: Rect) -> f32 {
-    card_list(card).y()
-}
-
-fn list_row_rect(view: View, col: usize, row: usize) -> Rect {
-    let list = card_list(column_card(view, col)).inset([0.0, 8.0, 0.0, 8.0]);
-    list.nth_row(row, ROW_H - 4.0, 4.0)
-}
-
-fn pager_area(view: View, col: usize) -> Rect {
-    card_list(column_card(view, col)).nth_row(rows_for(view), ROW_H, 0.0)
-}
-
-fn lists(f: &FriendsData) -> [&[Friend]; 3] {
-    [&f.friends, &f.received, &f.sent]
-}
-
-fn row_button(row: Rect, from_right: f32, w: f32) -> Rect {
-    row.inset([0.0, from_right, 0.0, 0.0]).right_strip(w).middle(SMALL_BTN_H)
-}
-
-/// The header under the search label.
-fn search_band(view: View) -> Rect {
-    Frame::of(view).header_tools(200.0).inset([24.0, 0.0, 0.0, 0.0])
-}
-
-fn search_submit_btn(view: View) -> Rect {
-    search_band(view).right_strip(160.0).middle(FIELD_H)
-}
-
-fn search_box(view: View) -> Rect {
-    let room = search_band(view).inset([0.0, 160.0 + 12.0, 0.0, 0.0]).middle(FIELD_H);
-    room.right_strip(room.w().min(430.0))
-}
-
-fn results_card(view: View) -> Rect {
-    let h = 16.0 + MAX_SEARCH_RESULTS as f32 * RESULT_ROW_H;
-    Rect::new(0.0, RESULTS_TOP, view.w, h).inset([0.0, 20.0, 0.0, 20.0]).max_width(840.0)
-}
-
-fn result_row(view: View, row: usize) -> Rect {
-    results_card(view).inset(8.0).nth_row(row, RESULT_ROW_H - 4.0, 4.0)
-}
-
-fn result_add_btn(view: View, row: usize) -> Rect {
-    row_button(result_row(view, row), 128.0, 120.0)
-}
-
-fn result_view_btn(view: View, row: usize) -> Rect {
-    row_button(result_row(view, row), 4.0, 116.0)
-}
-
-fn remove_btn(view: View, col: usize, row: usize) -> Rect {
-    row_button(list_row_rect(view, col, row), 6.0, 110.0)
-}
-
-fn watch_btn(view: View, row: usize) -> Rect {
-    row_button(list_row_rect(view, 0, row), 122.0, 110.0)
+fn tab_count(f: &FriendsData) -> usize {
+    if f.search_results.is_empty() {
+        3
+    } else {
+        4
+    }
 }
 
 type Pictures = HashMap<String, Image>;
 
 fn pictures<'a>(images: &mut Images, urls: impl Iterator<Item = &'a Option<String>>) -> Pictures {
     urls.flatten().filter_map(|url| Some((url.clone(), images.get(url)?))).collect()
-}
-
-fn avatar(
-    draw: &mut Draw,
-    stage: &Stage,
-    fonts: &mut Fonts,
-    (x, cy): (f32, f32),
-    name: &str,
-    url: Option<&String>,
-    pics: &Pictures,
-) {
-    let who = ui::Persona { name, glow: 0.0, picture: url.and_then(|u| pics.get(u)) };
-    ui::portrait(draw, &stage.palette(), fonts, (x + AVATAR_R, cy), AVATAR_R, &who);
-}
-
-/// Up to the row's first button: "Regarder" only shows while the friend plays.
-fn name_zone(view: View, col: usize, row: usize, playing: bool) -> Rect {
-    let rect = list_row_rect(view, col, row);
-    let friend = if playing { watch_btn(view, row) } else { remove_btn(view, 0, row) };
-    let first_button = [friend, accept_btn(view, row), remove_btn(view, 2, row)][col];
-    rect.left_strip(first_button.x() - rect.x() - 8.0)
-}
-
-fn accept_btn(view: View, row: usize) -> Rect {
-    row_button(list_row_rect(view, 1, row), 122.0, 116.0)
-}
-
-fn reject_btn(view: View, row: usize) -> Rect {
-    row_button(list_row_rect(view, 1, row), 6.0, 110.0)
-}
-
-fn confirm_yes_btn(view: View, row: usize) -> Rect {
-    row_button(list_row_rect(view, 0, row), 62.0, 52.0)
-}
-
-fn confirm_no_btn(view: View, row: usize) -> Rect {
-    row_button(list_row_rect(view, 0, row), 6.0, 52.0)
-}
-
-fn back_btn(view: View) -> Rect {
-    Frame::of(view).back
-}
-
-fn refresh_btn(view: View) -> Rect {
-    let back = back_btn(view);
-    Rect::new(back.x() + back.w() + 14.0, back.y(), 160.0, back.h())
 }
 
 pub fn enter_friends(state: &State) -> Transition {
@@ -186,7 +81,9 @@ pub fn enter_friends(state: &State) -> Transition {
         confirm_remove: None,
         action_pending: None,
         action_status: Status::Empty,
-        pages: Default::default(),
+        tab: 0,
+        cursor: 0,
+        typing: false,
     })))
 }
 
@@ -248,6 +145,9 @@ fn poll_search(f: &mut FriendsData) {
             if entries.is_empty() {
                 f.search_status = Status::info("Aucun résultat.");
             }
+            // The results come in a tab of their own, shown at once.
+            f.tab = if entries.is_empty() { f.tab.min(SENT) } else { RESULTS };
+            f.cursor = 0;
             f.search_results = entries;
         }
         Err(msg) => f.search_status = Status::error(msg),
@@ -287,24 +187,7 @@ enum FriendAction {
     Accept(Uuid),
     Reject(Uuid),
     Cancel(Uuid),
-}
-
-/// What comes back, the search field and the keys; the clicks are in [`show_friends`].
-pub fn update_friends(tick: &Tick, gui: &mut Gui, state: &mut State, f: &mut FriendsData) -> Transition {
-    poll_list(f);
-    poll_search(f);
-    poll_add(state, f);
-    poll_action(state, f);
-
-    let view = gui.stage.view();
-    for col in 0..3 {
-        let pages = page_count(lists(f)[col].len(), rows_for(view));
-        f.pages[col].clamp(pages);
-    }
-    if tick.back() {
-        return Transition::To(Screen::Menu);
-    }
-    Transition::Stay
+    Add(Uuid),
 }
 
 /// Opens the profile of the id typed, or searches for the name.
@@ -340,7 +223,7 @@ fn apply_action(state: &State, f: &mut FriendsData, action: FriendAction) {
     let token = state.auth.as_ref().map(|a| a.token.clone());
 
     match action {
-        FriendAction::Watch(_) => {}
+        FriendAction::Watch(_) | FriendAction::Add(_) => {}
         FriendAction::StartRemove(id) => f.confirm_remove = Some(id),
         FriendAction::CancelRemove => f.confirm_remove = None,
         FriendAction::ConfirmRemove(id) | FriendAction::Reject(id) | FriendAction::Cancel(id) => {
@@ -357,34 +240,84 @@ fn apply_action(state: &State, f: &mut FriendsData, action: FriendAction) {
     }
 }
 
+/// What the keys do: Escape leaves, Left and Right change the tab and Up and Down the row, Enter opens its profile.
+/// The arrows and Enter are the search field's while it has the keyboard. The clicks are in [`show_friends`].
+pub fn update_friends(tick: &Tick, state: &mut State, f: &mut FriendsData) -> Transition {
+    poll_list(f);
+    poll_search(f);
+    poll_add(state, f);
+    poll_action(state, f);
+
+    let tabs = tab_count(f);
+    f.tab = f.tab.min(tabs - 1);
+    f.cursor = f.cursor.min(entries(f, f.tab).len().saturating_sub(1));
+    if tick.back() {
+        return Transition::To(Screen::Menu);
+    }
+    if f.typing {
+        return Transition::Stay;
+    }
+    for (key, by) in [(KeyCode::ArrowLeft, tabs - 1), (KeyCode::ArrowRight, 1)] {
+        if tick.pressed(key) {
+            f.tab = (f.tab + by) % tabs;
+            f.cursor = 0;
+        }
+    }
+    let count = entries(f, f.tab).len();
+    if tick.pressed(KeyCode::ArrowDown) {
+        f.cursor = (f.cursor + 1).min(count.saturating_sub(1));
+    }
+    if tick.pressed(KeyCode::ArrowUp) {
+        f.cursor = f.cursor.saturating_sub(1);
+    }
+    if tick.pressed(KeyCode::Enter) {
+        if let Some(e) = entries(f, f.tab).get(f.cursor).cloned() {
+            return crate::profile::enter_other_profile(state, e.user_id, e.username, Some(f));
+        }
+    }
+    Transition::Stay
+}
+
 /// What a click on the friends screen asks for, kept until it is all drawn.
 #[derive(Default)]
 struct Clicks {
     action: Option<FriendAction>,
     profile: Option<(Uuid, String)>,
-    add: Option<Uuid>,
 }
 
-pub fn show_friends(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, state: &mut State, f: &mut FriendsData) -> Transition {
-    let view = gui.stage.view();
-    let urls = lists(f).into_iter().flatten().map(|e| &e.avatar_url);
-    let pics = pictures(&mut gui.images, urls.chain(f.search_results.iter().map(|e| &e.avatar_url)));
-    let label = Label::busy_or(f.list_slot.is_some(), "Rafraîchir");
-
-    let mut canvas = gui.stage.screen_canvas(ui);
+/// Shows the screen; returns where a click leads.
+pub fn show_friends(ui: &mut Ui<'_>, gui: &mut Gui, state: &mut State, f: &mut FriendsData) -> Transition {
+    let urls = [&f.friends, &f.received, &f.sent, &f.search_results].into_iter().flatten().map(|e| &e.avatar_url);
+    let pics = pictures(&mut gui.images, urls);
+    let sheet = Sheet::new(gui.stage.view(), gui.stage.since_entered());
+    let mut canvas = gui.stage.paper_canvas(ui);
     let ui = &mut *canvas;
-    gui.stage.page_header(ui, "Amis");
-    let mut clicks = Clicks::default();
-    let searched = show_search(ui, gui, f, (view, &pics), &mut clicks);
-    show_lists(ui, gui, f, (view, &pics), &mut clicks);
-    let back = widgets::button(ui, "back", back_btn(view), "Retour", true);
-    let refreshed = widgets::button(ui, "refresh", refresh_btn(view), label, can_refresh(f));
+    ui.draw.push_transform(sheet.transform());
+    let hints =
+        [Hint { key: "Échap", label: "Retour", square: false }, Hint { key: "Entrée", label: "Profil", square: false }];
+    let hint = sheet.foot(ui, &hints);
+    sheet.paper(ui.draw);
 
+    ui.draw.push_transform(sheet.tilt());
+    let mut clicks = Clicks::default();
+    let searched = search_bar(ui, f);
+    let refreshed = panel_button(ui, "refresh", REFRESH, "Rafraîchir", (false, can_refresh(f)));
+    list(ui, f, &pics, &mut clicks);
+    ui.draw.pop_transform();
+    sheet.head(ui.draw, &mut ui.cx.fonts, ("Amis", None), paper::BLUE);
+    let back = sheet.back(ui);
+    ui.draw.pop_transform();
+
+    if back || hint == Some(0) {
+        return Transition::To(Screen::Menu);
+    }
+    if hint == Some(1) {
+        if let Some(e) = entries(f, f.tab).get(f.cursor) {
+            clicks.profile = Some((e.user_id, e.username.clone()));
+        }
+    }
     if searched {
         return search(state, f);
-    }
-    if back {
-        return Transition::To(Screen::Menu);
     }
     if refreshed && can_refresh(f) {
         refresh_list(state, f);
@@ -392,11 +325,12 @@ pub fn show_friends(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, state: &mut State,
     if let Some((user_id, username)) = clicks.profile {
         return crate::profile::enter_other_profile(state, user_id, username, Some(f));
     }
-    if let Some(user_id) = clicks.add {
-        send_add_request(state, f, user_id);
-    }
     match clicks.action {
         Some(FriendAction::Watch(user_id)) => watch(state, user_id),
+        Some(FriendAction::Add(user_id)) => {
+            send_add_request(state, f, user_id);
+            Transition::Stay
+        }
         Some(action) => {
             apply_action(state, f, action);
             Transition::Stay
@@ -405,223 +339,161 @@ pub fn show_friends(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, state: &mut State,
     }
 }
 
-/// Returns whether a search was asked.
-fn show_search(
-    ui: &mut aero::ui::Ui<'_>,
-    gui: &mut Gui,
-    f: &mut FriendsData,
-    (view, pics): (View, &Pictures),
-    clicks: &mut Clicks,
-) -> bool {
-    let pal = gui.stage.palette();
-    let field = search_box(view);
+/// The search field and its button; returns whether a search was asked.
+fn search_bar(ui: &mut Ui<'_>, f: &mut FriendsData) -> bool {
     let searching = f.search_slot.is_some();
-    let submit = Label::busy_or(searching, "Rechercher");
-
-    ui.cx
-        .fonts
-        .write(ui.draw, Face::Text, "Rechercher un ami")
-        .left(field.x(), field.y() - 14.0)
-        .size(theme::size::SMALL)
-        .color(pal.text_dim);
-    let search = widgets::field()
+    let field = widgets::field()
+        .label("Rechercher un ami")
         .placeholder("Pseudo ou UUID")
         .max_chars(36)
         .accepts(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | ' '));
-    let typed = widgets::text_field(ui, gui, "search", field, search, &mut f.search_input);
-    let searched = widgets::button(ui, "search button", search_submit_btn(view), submit, !searching) || typed.submitted;
-
-    let status = f.search_status.shown(&pal);
-    if f.search_results.is_empty() && status.is_none() {
-        return searched;
-    }
-
-    let card = results_card(view);
-    let adding = f.add_pending.is_some();
-
-    ui::card(ui.draw, &pal, card);
-    if let (true, Some((msg, color))) = (f.search_results.is_empty(), status) {
-        ui.cx
-            .fonts
-            .write(ui.draw, Face::Text, msg)
-            .center(card.x() + card.w() / 2.0, card.y() + card.h() / 2.0)
-            .size(theme::size::LABEL)
-            .color(color);
-    }
-    for (i, e) in f.search_results.iter().take(MAX_SEARCH_RESULTS).enumerate() {
-        let row = result_row(view, i);
-        let mid = row.y() + row.h() / 2.0;
-        let elo = format!("ELO {}", e.elo);
-        let rating = Pill::small(&elo, theme::GOLD);
-
-        list_row(ui.draw, &pal, row, i);
-        avatar(ui.draw, &gui.stage, &mut ui.cx.fonts, (row.x() + 10.0, mid), &e.username, e.avatar_url.as_ref(), pics);
-        ui.cx
-            .fonts
-            .write(ui.draw, Face::Text, &e.username)
-            .left(row.x() + 10.0 + AVATAR_ROOM, mid)
-            .size(theme::size::LABEL)
-            .color(pal.text);
-        rating.draw(ui.draw, &mut ui.cx.fonts, (row.x() + 260.0, mid));
-        let befriended = f.friends.iter().any(|fr| fr.user_id == e.user_id);
-        if !befriended && widgets::button(ui, ("add", &e.user_id), result_add_btn(view, i), "Ajouter", !adding) {
-            clicks.add = Some(e.user_id);
-        }
-        if widgets::button(ui, ("profile", &e.user_id), result_view_btn(view, i), "Profil", true) {
-            clicks.profile = Some((e.user_id, e.username.clone()));
-        }
-    }
-
-    if let Some((msg, color)) = f.add_status.shown(&pal) {
-        ui.cx
-            .fonts
-            .write(ui.draw, Face::Text, msg)
-            .center(view.w / 2.0, ADD_STATUS_Y)
-            .size(theme::size::BODY)
-            .color(color);
-    }
-    searched
+    let typed = crate::ui::paper::field(ui, "search", SEARCH, field, &mut f.search_input);
+    f.typing = ui.is_focused(ui.id("search"));
+    let label = if searching { "Recherche…" } else { "Rechercher" };
+    panel_button(ui, "search button", SEARCH_BUTTON, label, (true, !searching)) || typed.submitted
 }
 
-fn show_lists(
-    ui: &mut aero::ui::Ui<'_>,
-    gui: &mut Gui,
-    f: &mut FriendsData,
-    (view, pics): (View, &Pictures),
-    clicks: &mut Clicks,
-) {
-    let pal = gui.stage.palette();
-    let columns = [
-        ("Amis", "Aucun ami pour l'instant"),
-        ("Demandes reçues", "Aucune demande reçue"),
-        ("Envoyées", "Aucune demande envoyée"),
-    ];
-    for (col, ((title, _), list)) in columns.iter().zip(lists(f)).enumerate() {
-        let card = column_card(view, col);
-        let mid = card.y() + CARD_TITLE_H / 2.0;
-        let count = list.len().to_string();
-        let tally = Pill::small(&count, pal.accent);
-        let fonts = &mut ui.cx.fonts;
-
-        ui::card(ui.draw, &pal, card);
-        fonts
-            .write(ui.draw, Face::Display, title)
-            .left(card.x() + 16.0, mid)
-            .size(theme::size::EMPHASIS)
-            .color(pal.text);
-        let left = card.x() + card.w() - 16.0 - tally.width(fonts);
-        tally.draw(ui.draw, fonts, (left, mid));
-        divider(ui.draw, &pal, card.x() + 16.0, card.y() + CARD_TITLE_H, card.w() - 32.0);
+/// The tabs, the list of the chosen one and the line under it.
+fn list(ui: &mut Ui<'_>, f: &mut FriendsData, pics: &Pictures, clicks: &mut Clicks) {
+    let names = ["Amis", "Reçues", "Envoyées", "Résultats"];
+    let labels: Vec<String> = (0..tab_count(f))
+        .map(|k| match entries(f, k).len() {
+            0 => names[k].to_owned(),
+            n => format!("{} {n}", names[k]),
+        })
+        .collect();
+    let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+    if let Some(k) = crate::ui::paper::tabs(ui, "tab", vec2(PANEL.x(), TABS_Y), &labels, f.tab) {
+        if k != f.tab {
+            (f.tab, f.cursor) = (k, 0);
+        }
     }
 
-    if f.list_slot.is_some() {
-        ui.cx
-            .fonts
-            .write(ui.draw, Face::Text, "Chargement...")
-            .center(view.w / 2.0, list_top(column_card(view, 0)) + 24.0)
-            .size(theme::size::LABEL)
-            .color(pal.text_muted);
+    panel(ui.draw, PANEL);
+    let tab = f.tab;
+    let count = entries(f, tab).len();
+    let page = f.cursor / PER_PAGE;
+    let pages = count.div_ceil(PER_PAGE);
+    let fonts = &mut ui.cx.fonts;
+    if pages > 1 {
+        let text = format!("Page {} sur {pages}", page + 1);
+        fonts.write(ui.draw, Face::Text, &text).right(PANEL.right(), TABS_Y + 22.0).size(20.0).color(paper::INK_2);
+    }
+    let empty = match tab {
+        _ if f.list_slot.is_some() && tab != RESULTS => Some("Chargement…"),
+        FRIENDS => Some("Aucun ami pour l'instant. Cherchez un pseudo ci-dessus."),
+        RECEIVED => Some("Aucune demande reçue."),
+        SENT => Some("Aucune demande envoyée."),
+        _ => None,
+    };
+    if let Some(text) = empty.filter(|_| count == 0 || f.list_slot.is_some() && tab != RESULTS) {
+        let middle = PANEL.center();
+        fonts.write(ui.draw, Face::Text, text).center(middle.x, middle.y).size(22.0).color(paper::INK_2);
     } else {
-        let busy = f.action_pending.is_some();
-        let confirm = f.confirm_remove;
-        let friends = (&f.friends[..], &f.pages[0], pics);
-        show_col(ui, gui, (view, 0), friends, (columns[0].1, clicks), |ui, entry, i| {
-            let id = entry.user_id;
-            if confirm == Some(id) {
-                if widgets::button(ui, ("yes", id), confirm_yes_btn(view, i), "Oui", !busy) {
-                    return Some(FriendAction::ConfirmRemove(id));
-                }
-                if widgets::button(ui, ("no", id), confirm_no_btn(view, i), "Non", true) {
-                    return Some(FriendAction::CancelRemove);
-                }
-                return None;
-            }
-            let active = !busy && confirm.is_none();
-            if entry.playing && widgets::button(ui, ("watch", id), watch_btn(view, i), "Regarder", confirm.is_none()) {
-                return Some(FriendAction::Watch(id));
-            }
-            if widgets::button(ui, ("remove", id), remove_btn(view, 0, i), "Retirer", active) {
-                return Some(FriendAction::StartRemove(id));
-            }
-            None
-        });
-        let received = (&f.received[..], &f.pages[1], pics);
-        show_col(ui, gui, (view, 1), received, (columns[1].1, clicks), |ui, entry, i| {
-            let id = entry.user_id;
-            if widgets::button(ui, ("accept", id), accept_btn(view, i), "Accepter", !busy) {
-                return Some(FriendAction::Accept(id));
-            }
-            if widgets::button(ui, ("reject", id), reject_btn(view, i), "Refuser", !busy) {
-                return Some(FriendAction::Reject(id));
-            }
-            None
-        });
-        let sent = (&f.sent[..], &f.pages[2], pics);
-        show_col(ui, gui, (view, 2), sent, (columns[2].1, clicks), |ui, entry, i| {
-            let id = entry.user_id;
-            widgets::button(ui, ("cancel", id), remove_btn(view, 2, i), "Annuler", !busy)
-                .then_some(FriendAction::Cancel(id))
-        });
-        let FriendsData { friends, received, sent, pages, .. } = f;
-        for (col, (list, pager)) in [&friends[..], received, sent].into_iter().zip(pages.iter_mut()).enumerate() {
-            let pages = page_count(list.len(), rows_for(view));
-            if pages > 1 {
-                pager.show(ui, gui, ("pages", col), pager_area(view, col), pages);
+        for k in page * PER_PAGE..count.min((page + 1) * PER_PAGE) {
+            let y = PANEL.y() + INSET + (k - page * PER_PAGE) as f32 * ROW_H;
+            let rect = Rect::new(PANEL.x() + INSET, y, PANEL.w() - 2.0 * INSET, ROW_H);
+            let entry = entries(f, tab)[k].clone();
+            if let Some(action) = row(ui, f, (rect, k), &entry, pics, clicks) {
+                clicks.action = Some(action);
             }
         }
     }
 
-    if let Some((msg, color)) = f.action_status.shown(&pal) {
-        ui.cx
-            .fonts
-            .write(ui.draw, Face::Text, msg)
-            .center(view.w / 2.0, column_card(view, 2).bottom() + 10.0)
-            .size(theme::size::SMALL)
-            .color(color);
+    let said = [&f.action_status, &f.add_status, &f.search_status].into_iter().find_map(Status::shown_on_paper);
+    if let Some((text, color)) = said {
+        let at = vec2(PANEL.center().x, PANEL.bottom() + 13.0);
+        ui.cx.fonts.write(ui.draw, Face::Text, text).center(at.x, at.y).size(18.0).color(color);
     }
 }
 
-/// One column's rows: a click on a name opens the profile, `buttons` shows a row's buttons and says what they ask.
-fn show_col(
-    ui: &mut aero::ui::Ui<'_>,
-    gui: &mut Gui,
-    (view, col): (View, usize),
-    (list, pager, pics): (&[Friend], &Pager, &Pictures),
-    (empty_msg, clicks): (&str, &mut Clicks),
-    mut buttons: impl FnMut(&mut aero::ui::Ui<'_>, &Friend, usize) -> Option<FriendAction>,
-) {
-    let pal = gui.stage.palette();
-    if list.is_empty() {
-        let card = column_card(view, col);
-        ui.cx
-            .fonts
-            .write(ui.draw, Face::Text, empty_msg)
-            .center(card.x() + card.w() / 2.0, list_top(card) + 24.0)
-            .size(theme::size::SMALL)
-            .color(pal.text_muted);
-        return;
+/// One person: the portrait, the name and ELO, whether a friend plays, and the tab's buttons on the right. A click
+/// left of the buttons opens the profile.
+fn row(
+    ui: &mut Ui<'_>,
+    f: &mut FriendsData,
+    (rect, k): (Rect, usize),
+    e: &Friend,
+    pics: &Pictures,
+    clicks: &mut Clicks,
+) -> Option<FriendAction> {
+    let buttons = buttons_of(f, e);
+    let first = button_rect(rect, buttons.len().saturating_sub(1)).x();
+    let zone = Rect::new(rect.x(), rect.y(), first - 10.0 - rect.x(), rect.h());
+    let (response, _) = control(ui, ("friend", f.tab, &e.user_id), zone, true, Role::Button, &e.username);
+    if response.entered {
+        f.cursor = k;
     }
-    for (i, e) in pager.shown(list, rows_for(view)) {
-        let row = list_row_rect(view, col, i);
-        let zone = name_zone(view, col, i, e.playing);
-        let mid = row.y() + row.h() / 2.0;
-        let text_x = row.x() + 8.0 + AVATAR_ROOM;
+    if sounds(response).clicked {
+        clicks.profile = Some((e.user_id, e.username.clone()));
+    }
+    let selected = k == f.cursor;
+    let draw = &mut *ui.draw;
+    if selected {
+        draw.rect(Rect::new(rect.x(), rect.y() + 2.0, rect.w(), rect.h() - 4.0)).color(paper::ACCENT);
+    }
+    let middle = rect.center().y;
+    let picture = e.avatar_url.as_ref().and_then(|url| pics.get(url));
+    portrait(draw, vec2(rect.x() + 16.0 + PORTRAIT / 2.0, middle), PORTRAIT, (&e.username, picture));
+    let fonts = &mut ui.cx.fonts;
+    let name_x = rect.x() + 16.0 + PORTRAIT + 14.0;
+    let name = fonts.fit(Face::Text, &e.username, 22.0, 250.0);
+    fonts.write(draw, Face::Text, &name).left(name_x, middle).size(22.0).color(paper::INK);
+    let elo = format!("ELO {}", e.elo);
+    fonts.write(draw, Face::Text, &elo).left(name_x + 264.0, middle).size(18.0).color(paper::INK_2);
+    if f.tab == FRIENDS && e.playing {
+        draw.circle(vec2(name_x + 384.0, middle), 4.5).color(paper::RED.base);
+        fonts.write(draw, Face::Text, "En partie").left(name_x + 396.0, middle).size(18.0).color(paper::INK_2);
+    }
+    if f.confirm_remove == Some(e.user_id) {
+        let at = button_rect(rect, buttons.len()).right();
+        fonts.write(draw, Face::Text, "Retirer ?").right(at, middle).size(18.0).color(paper::DANGER);
+    }
 
-        list_row(ui.draw, &pal, row, i);
-        if widgets::row(ui, gui, ("friend", col, &e.user_id), zone, (i, &e.username)) {
-            clicks.profile = Some((e.user_id, e.username.clone()));
+    let mut action = None;
+    // The buttons go from the right: the last one is the rightmost.
+    for (i, &(label, enabled, then)) in buttons.iter().rev().enumerate() {
+        if panel_button(ui, (label, &e.user_id), button_rect(rect, i), label, (false, enabled)) {
+            action = Some(then);
         }
-        let fonts = &mut ui.cx.fonts;
-        let name = fonts.fit(Face::Text, &e.username, theme::size::BODY, zone.w() - 12.0 - AVATAR_ROOM);
-        avatar(ui.draw, &gui.stage, fonts, (row.x() + 8.0, mid), &e.username, e.avatar_url.as_ref(), pics);
-        fonts.write(ui.draw, Face::Text, &name).left(text_x, mid - 8.0).size(theme::size::BODY).color(pal.text);
-        fonts
-            .write(ui.draw, Face::Text, &format!("ELO {}", e.elo))
-            .left(text_x, mid + 10.0)
-            .size(theme::size::SMALL)
-            .color(theme::GOLD);
-        if let Some(action) = buttons(ui, e, i) {
-            clicks.action = Some(action);
+    }
+    action
+}
+
+/// The `i`-th button of a row, counted from its right.
+fn button_rect(rect: Rect, i: usize) -> Rect {
+    let x = rect.right() - 8.0 - (i + 1) as f32 * BUTTON_W - i as f32 * 10.0;
+    Rect::new(x, rect.center().y - BUTTON_H / 2.0, BUTTON_W, BUTTON_H)
+}
+
+/// A row's buttons, left to right: their label, whether they may be clicked, and what they do.
+fn buttons_of(f: &FriendsData, e: &Friend) -> Vec<(&'static str, bool, FriendAction)> {
+    let busy = f.action_pending.is_some();
+    let id = e.user_id;
+    match f.tab {
+        FRIENDS if f.confirm_remove == Some(id) => {
+            vec![("Oui", !busy, FriendAction::ConfirmRemove(id)), ("Non", true, FriendAction::CancelRemove)]
+        }
+        FRIENDS => {
+            let calm = f.confirm_remove.is_none();
+            let mut buttons = Vec::new();
+            if e.playing {
+                buttons.push(("Regarder", calm, FriendAction::Watch(id)));
+            }
+            buttons.push(("Retirer", calm && !busy, FriendAction::StartRemove(id)));
+            buttons
+        }
+        RECEIVED => vec![("Accepter", !busy, FriendAction::Accept(id)), ("Refuser", !busy, FriendAction::Reject(id))],
+        SENT => vec![("Annuler", !busy, FriendAction::Cancel(id))],
+        _ => {
+            // Nothing to add for a friend, or someone already asked.
+            let befriended = f.friends.iter().chain(&f.sent).chain(&f.received).any(|fr| fr.user_id == id);
+            let adding = f.add_pending.is_some();
+            if befriended {
+                Vec::new()
+            } else {
+                vec![("Ajouter", !adding, FriendAction::Add(id))]
+            }
         }
     }
 }
@@ -631,14 +503,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_columns_stay_above_the_bottom_buttons() {
-        assert_eq!(rows_for(View::fit(1280.0, 800.0)), MAX_ROWS, "a desktop window keeps every row");
-        for (w, h) in [(852.0, 300.0), (852.0, 340.0), (1280.0, 800.0), (393.0, 740.0), (393.0, 600.0)] {
-            let view = View::fit(w, h);
-            let last = column_card(view, 2);
-            assert!(rows_for(view) >= 1);
-            assert!(last.bottom() < back_btn(view).y(), "{w}x{h}: the columns reach the buttons");
-            assert!(last.x() + last.w() <= view.w, "{w}x{h}: a column is cut on the right");
-        }
+    fn the_rows_and_their_buttons_stay_in_the_panel() {
+        let last = PANEL.y() + INSET + PER_PAGE as f32 * ROW_H;
+        assert!(last <= PANEL.bottom() - INSET + 1.0, "{last} past {}", PANEL.bottom());
+        let rect = Rect::new(PANEL.x() + INSET, PANEL.y() + INSET, PANEL.w() - 2.0 * INSET, ROW_H);
+        // The friends' row holds the most: a picture, the name, the ELO, the presence and two buttons.
+        let presence_end = rect.x() + 16.0 + PORTRAIT + 14.0 + 396.0 + 90.0;
+        assert!(presence_end < button_rect(rect, 1).x(), "the presence reaches the buttons");
     }
 }

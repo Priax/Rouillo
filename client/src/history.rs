@@ -1,7 +1,7 @@
 use shared::api::{MatchEntry, Uuid};
 
 use crate::http::{self, Json};
-use crate::ui::{page_count, Gui, Pager, Rect};
+use crate::ui::{page_count, Pager};
 
 pub const PAGE_SIZE: usize = 7;
 
@@ -21,7 +21,7 @@ impl History {
         Self { user_id, token, entries: Vec::new(), slot: None, pager: Pager::default(), per_page: 0 }
     }
 
-    fn pages(&self, total: i64) -> usize {
+    pub fn pages(&self, total: i64) -> usize {
         page_count(usize::try_from(total).unwrap_or(0), self.per_page.max(1))
     }
 
@@ -51,8 +51,14 @@ impl History {
         }
     }
 
-    pub fn show_pager(&mut self, ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, area: Rect, total: i64) {
-        if self.pager.show(ui, gui, "matches", area, self.pages(total)) {
+    pub const fn page(&self) -> usize {
+        self.pager.page()
+    }
+
+    /// Turns `by` pages, within the `total` matches, and loads the page if it changed.
+    pub fn turn(&mut self, by: isize, total: i64) {
+        let pages = self.pages(total);
+        if self.pager.go(self.pager.page().saturating_add_signed(by), pages) {
             self.fetch();
         }
     }

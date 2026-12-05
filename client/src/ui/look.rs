@@ -123,7 +123,7 @@ impl Theme for Look {
             {
                 let paint = |draw: &mut Draw, at: Area, color: Color| {
                     let center = at.center();
-                    paint_icon(draw, icon, (center.x, center.y), at.size().min_element(), color, 0.0);
+                    paint_icon(draw, icon, (center.x, center.y), at.size().min_element(), color);
                 };
                 self.button(p, button, Content::Paint(&paint), button_visual);
             }

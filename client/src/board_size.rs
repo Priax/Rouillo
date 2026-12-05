@@ -1,28 +1,32 @@
 use aero::draw::Draw;
-use aero::geom::Color;
 use aero::input::KeyCode;
 use aero::math::{vec2, Vec2};
-use aero::path::Cap;
+use aero::path::{Cap, Stroke};
+use aero::ui::Role;
+use aero::widgets::control;
 use shared::{RoomSetting, Rules, BOARD_COLUMNS, BOARD_ROWS};
 
 use crate::draw::{draw_empty_well, FRAME_PAD};
 use crate::tick::Tick;
-use crate::ui::{widgets, Face, Fonts, Gui, Icon, Modal, Rect, Stage, Typeset, View};
+use crate::ui::paper::{self, Sheet};
+use crate::ui::widgets::sounds;
+use crate::ui::{rows, Face, Fonts, Rect, Typeset};
 use crate::{config, theme};
 
-const CARD_W: f32 = 600.0;
-const BUTTON: f32 = 44.0;
-const GAP: f32 = 8.0;
-const AXIS_GAP: f32 = 14.0;
-const Y_LABEL: f32 = 44.0;
-const X_LABEL: f32 = 40.0;
-const TOP: f32 = 20.0;
-const ARROW_ROOM: f32 = 12.0;
-const FOOTER_H: f32 = 76.0;
+/// The kit's modal, in its units, and the room its title and its button take.
+const MODAL: Rect = Rect::new(250.0, 46.0, 460.0, 448.0);
+const TITLE_H: f32 = 64.0;
+const FOOTER_H: f32 = 72.0;
+const BUTTON: f32 = 32.0;
+const GAP: f32 = 6.0;
+const AXIS_GAP: f32 = 10.0;
+const Y_LABEL: f32 = 40.0;
+const X_LABEL: f32 = 30.0;
+const TOP: f32 = 14.0;
+const ARROW_ROOM: f32 = 10.0;
 /// How far, in cells, each axis runs past the largest board.
 const OVERHANG: f32 = 0.6;
-const TICK: f32 = 5.0;
-const DASH: f32 = 8.0;
+const TICK: f32 = 4.0;
 
 pub enum Action {
     Close,
@@ -36,7 +40,6 @@ fn max_of(range: &std::ops::RangeInclusive<u8>) -> f32 {
 /// The board grows up and right from the corner of two axes. Each axis has
 /// its buttons beside its middle, where they stay while the board grows.
 struct Layout {
-    modal: Modal,
     cell: f32,
     /// The bottom left corner of the well.
     origin: (f32, f32),
@@ -51,10 +54,8 @@ struct Layout {
 }
 
 impl Layout {
-    fn new(view: View) -> Self {
-        let screen = view.rect();
-        let modal = Modal { card: screen.inset([40.0, 0.0, 40.0, 0.0]).max_width(CARD_W) };
-        let plot = modal.body().inset([0.0, 0.0, FOOTER_H, 0.0]);
+    fn new() -> Self {
+        let plot = MODAL.inset([TITLE_H, 24.0, FOOTER_H, 24.0]);
         let frame = FRAME_PAD / config::CELL_SIZE;
         let (max_columns, max_rows) = (max_of(&BOARD_COLUMNS), max_of(&BOARD_ROWS));
         let (cells_w, cells_h) = (max_columns + 2.0 * frame + OVERHANG, max_rows + 2.0 * frame + OVERHANG);
@@ -72,7 +73,6 @@ impl Layout {
         let mid_y = origin.1 - max_rows * cell / 2.0;
 
         Self {
-            modal,
             cell,
             origin,
             corner,
@@ -86,7 +86,7 @@ impl Layout {
                 Rect::new(x0, mid_y + GAP / 2.0, BUTTON, BUTTON),
                 Rect::new(x0, mid_y - GAP / 2.0 - BUTTON, BUTTON, BUTTON),
             ],
-            standard: modal.body().bottom_strip(BUTTON).centered(260.0, BUTTON),
+            standard: Rect::new(MODAL.center().x - 120.0, MODAL.bottom() - 20.0 - 44.0, 240.0, 44.0),
         }
     }
 
@@ -142,115 +142,84 @@ pub fn update_keys(tick: &Tick, editable: bool) -> Option<Action> {
     Some(Action::Adjust(vec![(setting, dir)]))
 }
 
-/// The dialog, on Aero's interface, and what its buttons ask.
-pub fn show(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, rules: &Rules, editable: bool) -> Option<Action> {
-    let layout = Layout::new(gui.stage.view());
-    let (action, dismissed) = widgets::modal(ui, gui, (layout.modal, "Taille du plateau"), |ui, gui| {
-        paint(ui.draw, &gui.stage, &mut ui.cx.fonts, &layout, rules);
+/// The dialog as the kit's modal over `sheet`, in its units, and what its buttons ask.
+pub fn show(ui: &mut aero::ui::Ui<'_>, sheet: &Sheet, rules: &Rules, editable: bool) -> Option<Action> {
+    let layout = Layout::new();
+    ui.modal(|ui| {
+        let closed = paper::modal_frame(ui, sheet, MODAL, "Taille du plateau");
+        paint(ui.draw, &mut ui.cx.fonts, &layout, rules);
+        let mut action = closed.then_some(Action::Close);
         if !editable {
-            footnote(ui.draw, &gui.stage, &mut ui.cx.fonts, &layout);
-            return None;
+            let at = layout.standard.center();
+            let note = "Seul l'hôte peut changer la taille.";
+            ui.cx.fonts.write(ui.draw, Face::Text, note).center(at.x, at.y).size(20.0).color(theme::paper::INK_2);
+            return action;
         }
-        let mut step = None;
         for (i, ((setting, dir, _), rect)) in STEPS.into_iter().zip(layout.buttons()).enumerate() {
-            let icon = if dir < 0 { Icon::Minus } else { Icon::Plus };
-            if widgets::button(ui, ("size", i), rect, icon, true) {
-                step = Some(Action::Adjust(vec![(setting, dir)]));
+            let what = match (setting, dir < 0) {
+                (RoomSetting::Columns, true) => "Retirer une colonne",
+                (RoomSetting::Columns, false) => "Ajouter une colonne",
+                (_, true) => "Retirer une ligne",
+                (_, false) => "Ajouter une ligne",
+            };
+            let (response, _) = control(ui, ("size", i), rect, true, Role::Button, what);
+            if sounds(response).clicked {
+                action = Some(Action::Adjust(vec![(setting, dir)]));
             }
+            rows::mini(ui.draw, rect.center(), dir, true);
         }
-        let standard = widgets::button(ui, "standard", layout.standard, "Taille standard", !is_standard(rules));
-        step.or_else(|| standard.then(|| to_standard(rules)))
-    });
-    if dismissed {
-        Some(Action::Close)
-    } else {
+        if paper::panel_button(ui, "standard", layout.standard, "Taille standard", (false, !is_standard(rules))) {
+            action = Some(to_standard(rules));
+        }
         action
-    }
+    })
 }
 
 /// The well at its size, the standard one dashed behind it, and the axes.
-fn paint(draw: &mut Draw, stage: &Stage, fonts: &mut Fonts, layout: &Layout, rules: &Rules) {
-    let pal = stage.palette();
+fn paint(draw: &mut Draw, fonts: &mut Fonts, layout: &Layout, rules: &Rules) {
     let well = layout.well(rules.columns, rules.rows);
     let standard = Rules::default();
     let outline = layout.well(standard.columns, standard.rows);
-    let dim = pal.text_dim.with_alpha(0.6);
-    draw_empty_well(draw, rules, well, stage.time() as f32);
+    draw_empty_well(draw, rules, well, 0.0);
     if !is_standard(rules) {
-        dashed_rect(draw, outline, dim);
-        fonts
-            .write(draw, Face::Text, "standard")
-            .left(outline.x() + 4.0, outline.y() - 12.0)
-            .size(theme::size::SMALL)
-            .color(dim);
+        let border = Rect { min: outline.min + 1.0, max: outline.max - 1.0 };
+        let stroke = Stroke::new(2.0).cap(Cap::Butt).dashes(6.0, 4.0);
+        draw.polygon(&border.corners()).stroke_with(theme::paper::INK_3, stroke);
+        let at = vec2(outline.x() + 4.0, outline.y() - 10.0);
+        fonts.write(draw, Face::Text, "standard").left(at.x, at.y).size(16.0).color(theme::paper::INK_2);
     }
-    draw_axes(draw, stage, fonts, layout, rules);
+    draw_axes(draw, fonts, layout, rules);
 }
 
-fn footnote(draw: &mut Draw, stage: &Stage, fonts: &mut Fonts, layout: &Layout) {
-    let (x, y) = layout.standard.center().into();
-    fonts
-        .write(draw, Face::Text, "Seul l'hôte peut changer la taille.")
-        .center(x, y)
-        .size(theme::size::BODY)
-        .color(stage.palette().text_dim);
-}
-
-fn draw_axes(draw: &mut Draw, stage: &Stage, fonts: &mut Fonts, layout: &Layout, rules: &Rules) {
-    let pal = stage.palette();
+fn draw_axes(draw: &mut Draw, fonts: &mut Fonts, layout: &Layout, rules: &Rules) {
+    let (axis, extent) = (theme::paper::INK_3, theme::paper::INK);
     let (cx, cy) = layout.corner;
     let (x_end, y_end) = (layout.x_end, layout.y_end);
     let well = layout.well(rules.columns, rules.rows);
     let (right, top) = (well.x() + well.w(), well.y());
-    let head = 7.0;
+    let head = 6.0;
 
     for (from, to, color) in [
-        ((cx, cy), (x_end, cy), pal.border),
-        ((cx, cy), (cx, y_end), pal.border),
-        ((well.x(), cy), (right, cy), pal.accent),
-        ((cx, well.y() + well.h()), (cx, top), pal.accent),
+        ((cx, cy), (x_end, cy), axis),
+        ((cx, cy), (cx, y_end), axis),
+        ((well.x(), cy), (right, cy), extent),
+        ((cx, well.y() + well.h()), (cx, top), extent),
     ] {
         draw.line_with(Vec2::from(from), Vec2::from(to), 3.0, Cap::Butt).color(color);
     }
-    draw.triangle(vec2(x_end + head, cy), vec2(x_end - head, cy - head), vec2(x_end - head, cy + head))
-        .color(pal.border);
-    draw.triangle(vec2(cx, y_end - head), vec2(cx - head, y_end + head), vec2(cx + head, y_end + head))
-        .color(pal.border);
+    draw.triangle(vec2(x_end + head, cy), vec2(x_end - head, cy - head), vec2(x_end - head, cy + head)).color(axis);
+    draw.triangle(vec2(cx, y_end - head), vec2(cx - head, y_end + head), vec2(cx + head, y_end + head)).color(axis);
 
     for c in 0..=*BOARD_COLUMNS.end() {
         let x = well.x() + f32::from(c) * layout.cell;
-        draw.line_with(vec2(x, cy - TICK), vec2(x, cy + TICK), 2.0, Cap::Butt).color(pal.border);
+        draw.line_with(vec2(x, cy - TICK), vec2(x, cy + TICK), 2.0, Cap::Butt).color(axis);
     }
     for r in 0..=*BOARD_ROWS.end() {
         let y = well.y() + well.h() - f32::from(r) * layout.cell;
-        draw.line_with(vec2(cx - TICK, y), vec2(cx + TICK, y), 2.0, Cap::Butt).color(pal.border);
+        draw.line_with(vec2(cx - TICK, y), vec2(cx + TICK, y), 2.0, Cap::Butt).color(axis);
     }
-
-    fonts
-        .write(draw, Face::Display, &rules.columns.to_string())
-        .position(right, cy + TICK + 4.0)
-        .size(theme::size::HEADING)
-        .h_align_center()
-        .color(theme::GOLD);
-    fonts
-        .write(draw, Face::Display, &rules.rows.to_string())
-        .right(cx - TICK - 8.0, top)
-        .size(theme::size::HEADING)
-        .color(theme::GOLD);
-}
-
-fn dashed_rect(draw: &mut Draw, r: Rect, color: Color) {
-    let corners = r.corners().map(|c| (c.x, c.y));
-
-    for i in 0..4 {
-        let (a, b) = (corners[i], corners[(i + 1) % 4]);
-        let length = (b.0 - a.0).hypot(b.1 - a.1);
-        let dashes = (length / (2.0 * DASH)).ceil() as usize;
-        let at = |t: f32| (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
-        for d in 0..dashes {
-            let t0 = d as f32 * 2.0 * DASH / length;
-            let t1 = ((d as f32 * 2.0 + 1.0) * DASH / length).min(1.0);
-            draw.line_with(Vec2::from(at(t0)), Vec2::from(at(t1)), 2.0, Cap::Butt).color(color);
-        }
-    }
+    let columns = rules.columns.to_string();
+    fonts.write(draw, Face::Rounded, &columns).center(right, cy + TICK + 16.0).size(26.0).color(extent);
+    let rows = rules.rows.to_string();
+    fonts.write(draw, Face::Rounded, &rows).right(cx - TICK - 8.0, top).size(26.0).color(extent);
 }

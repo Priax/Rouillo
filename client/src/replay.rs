@@ -1,16 +1,22 @@
-use aero::draw::Draw;
+use aero::geom::Color;
 use aero::input::KeyCode;
+use aero::math::{vec2, Affine2, Vec2};
+use aero::ui::{Role, Ui};
+use aero::widgets::control;
 use shared::api::Uuid;
 use shared::config::CLIENT_SIM_DT;
 use shared::{Board, Playback, Replay};
 
 use crate::draw::{self, Hud};
 use crate::http::{self, Answer, Done, Request};
+use crate::logic;
 use crate::nav::{Nav, Transition};
 use crate::state::{GameSession, Player, Rival, Room, Screen, State};
+use crate::theme::paper;
 use crate::tick::Tick;
-use crate::ui::{widgets, Face, Fonts, Gui, Icon, Rect, Stage, Status, Typeset, View};
-use crate::{logic, theme};
+use crate::ui::paper::{hint_caps, icon};
+use crate::ui::widgets::sounds;
+use crate::ui::{Face, Gui, Hint, Icon, Rect, Status, Typeset, View};
 
 const MAX_REPLAY_SIZE: usize = 64 << 20;
 const SPEEDS: [f32; 3] = [1.0, 2.0, 4.0];
@@ -86,17 +92,13 @@ pub fn show_keep(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, state: &mut State) {
     let label = if offer.kept { "Replay gardé" } else { "Garder le replay" };
     let enabled = !offer.kept && offer.slot.is_none();
 
-    if widgets::button(ui, "keep replay", rect, label, enabled) {
+    // As Puyo Puyo Tetris's « Save Replay », beside the game's end.
+    if crate::ui::paper::panel_button(ui, "keep replay", rect, label, (false, enabled)) {
         offer.status = Status::Empty;
         offer.slot = Some(set_favorite(offer.id, true, auth.token.clone()));
     }
-    if let Some((msg, color)) = offer.status.shown(&gui.stage.palette()) {
-        ui.cx
-            .fonts
-            .write(ui.draw, Face::Text, msg)
-            .right(rect.x() + rect.w(), rect.y() + rect.h() + 16.0)
-            .size(theme::size::SMALL)
-            .color(color);
+    if let Some((msg, color)) = offer.status.shown_on_paper() {
+        ui.cx.fonts.write(ui.draw, Face::Text, msg).right(rect.right(), rect.bottom() + 16.0).size(15.0).color(color);
     }
 }
 
@@ -246,18 +248,6 @@ pub fn poll(state: &mut State, nav: &mut Nav) {
     }
 }
 
-/// The controls under the boards: play or pause, speed, whose board is
-/// large, and the way out.
-fn controls(view: View) -> [Rect; 4] {
-    const W: f32 = 150.0;
-    const H: f32 = 46.0;
-    const GAP: f32 = 12.0;
-    let total = 4.0 * W + 3.0 * GAP;
-    let (x, y) = ((view.w - total) / 2.0, view.h - H - 14.0);
-
-    std::array::from_fn(|i| Rect::new(x + i as f32 * (W + GAP), y, W, H))
-}
-
 /// The keys, and the replay's time; the clicks are in [`show`].
 pub fn update(tick: &Tick, viewer: &mut ReplayViewer) -> Transition {
     if tick.pressed(KeyCode::KeyR) {
@@ -276,8 +266,20 @@ pub fn update(tick: &Tick, viewer: &mut ReplayViewer) -> Transition {
     Transition::Stay
 }
 
-pub fn show(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, viewer: &mut ReplayViewer) -> Transition {
+/// What the bar asks for.
+#[derive(Clone, Copy)]
+enum Ask {
+    Toggle,
+    Faster,
+    NextPlayer,
+    Restart,
+    Quit,
+}
+
+/// Shows the replay: the game, and under it the bar with the play button, the time and the keys.
+pub fn show(ui: &mut Ui<'_>, gui: &mut Gui, viewer: &mut ReplayViewer) -> Transition {
     let clicks = draw::draw_game(ui, &viewer.session, gui, Hud::Replay);
+    let ask = bar(ui, gui.stage.view(), viewer);
     if viewer.over() {
         if clicks.leave {
             return Transition::Pop;
@@ -285,37 +287,61 @@ pub fn show(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, viewer: &mut ReplayViewer)
         if clicks.back {
             viewer.restart();
         }
-        return Transition::Stay;
     }
-
-    let [play, speed, player, quit] = controls(gui.stage.view());
-    let icon = if viewer.paused { Icon::Play } else { Icon::Pause };
-    let label = format!("Vitesse x{}", SPEEDS[viewer.speed]);
-    let multi = viewer.playback.replay().players.len() > 1;
-
-    let toggled = widgets::button(ui, "play", play, icon, true);
-    let faster = widgets::button(ui, "speed", speed, label.as_str(), true);
-    let next = widgets::button(ui, "player", player, "Joueur suivant", multi);
-    let quit = widgets::button(ui, "quit", quit, "Quitter", true);
-    draw_clock(ui.draw, &gui.stage, &mut ui.cx.fonts, &viewer.clock(), play);
-
-    if toggled {
-        viewer.paused = !viewer.paused;
-    } else if faster {
-        viewer.speed = (viewer.speed + 1) % SPEEDS.len();
-    } else if next {
-        viewer.next_player();
-    }
-    if quit {
-        return Transition::Pop;
+    match ask {
+        Some(Ask::Toggle) => viewer.paused = !viewer.paused,
+        Some(Ask::Faster) => viewer.speed = (viewer.speed + 1) % SPEEDS.len(),
+        Some(Ask::NextPlayer) => viewer.next_player(),
+        Some(Ask::Restart) => viewer.restart(),
+        Some(Ask::Quit) => return Transition::Pop,
+        None => {}
     }
     Transition::Stay
 }
 
-fn draw_clock(draw: &mut Draw, stage: &Stage, fonts: &mut Fonts, clock: &str, play: Rect) {
-    fonts
-        .write(draw, Face::Display, clock)
-        .right(play.x() - 20.0, play.y() + play.h() / 2.0)
-        .size(theme::size::LABEL)
-        .color(stage.palette().text_dim);
+/// Draws the ink bar across the bottom of the window: how far the replay has come along its top, play or pause, the
+/// time, and the keys.
+/// Returns what was clicked.
+fn bar(ui: &mut Ui<'_>, view: View, viewer: &ReplayViewer) -> Option<Ask> {
+    let scale = draw::replay_scale(view);
+    let size = vec2(view.w, view.h) / scale;
+    let band = Rect::new(0.0, size.y - draw::REPLAY_BAR, size.x, draw::REPLAY_BAR);
+    let middle = band.center().y;
+    ui.draw.push_transform(Affine2::from_scale(Vec2::splat(scale)));
+    ui.draw.rect(band).color(paper::INK);
+
+    let mut ask = None;
+    let play = Rect::new(18.0, middle - 16.0, 32.0, 32.0);
+    let (glyph, what) = if viewer.paused { (Icon::Play, "Lecture") } else { (Icon::Pause, "Pause") };
+    let (response, visual) = control(ui, "play", play, true, Role::Button, what);
+    if sounds(response).clicked {
+        ask = Some(Ask::Toggle);
+    }
+    let white = Color::WHITE.with_alpha(0.8 + 0.2 * visual.hover);
+    icon(ui.draw, glyph, play.center(), 30.0, white);
+
+    let clock = viewer.clock();
+    let fonts = &mut ui.cx.fonts;
+    fonts.write(ui.draw, Face::Rounded, &clock).left(play.right() + 14.0, middle).size(18.0).color(Color::WHITE);
+    // How far the replay has come, along the band's top edge as in a video player.
+    let total = viewer.playback.replay().ticks.max(1);
+    let done = (viewer.playback.tick() as f32 / total as f32).clamp(0.0, 1.0);
+    ui.draw.rect(Rect::new(0.0, band.y(), band.w() * done, 4.0)).color(paper::ACCENT);
+
+    let speed = format!("Vitesse x{}", SPEEDS[viewer.speed]);
+    let mut hints = vec![
+        (Hint { key: "Espace", label: what, square: false }, Ask::Toggle),
+        (Hint { key: "Droite", label: &speed, square: false }, Ask::Faster),
+    ];
+    if viewer.playback.replay().players.len() > 1 {
+        hints.push((Hint { key: "Tab", label: "Joueur suivant", square: false }, Ask::NextPlayer));
+    }
+    hints.push((Hint { key: "R", label: "Recommencer", square: true }, Ask::Restart));
+    hints.push((Hint { key: "Échap", label: "Quitter", square: false }, Ask::Quit));
+    let caps: Vec<_> = hints.iter().map(|(hint, _)| *hint).collect();
+    if let Some(i) = hint_caps(ui, (size.x - 20.0, middle), &caps) {
+        ask = Some(hints[i].1);
+    }
+    ui.draw.pop_transform();
+    ask
 }

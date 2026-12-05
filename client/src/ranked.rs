@@ -8,12 +8,11 @@ use shared::{config, ClientMessage};
 use crate::connection::{now_secs, Connection};
 use crate::http::{self, Json};
 use crate::nav::Transition;
-use crate::state::{Room, Screen, State};
-use crate::theme::{self, Palette};
+use crate::state::{Screen, State};
+use crate::theme::{self, paper};
 use crate::tick::Tick;
-use crate::ui::{self, widgets, Face, Fonts, Gui, Persona, Pill, Rect, Typeset, View, FILL};
-
-const PORTRAIT_R: f32 = 56.0;
+use crate::ui::paper::{dashed_box, panel, Sheet};
+use crate::ui::{Face, Fonts, Gui, Hint, Rect, Typeset};
 
 #[derive(Default)]
 pub enum Search {
@@ -106,20 +105,11 @@ impl RankedView {
     }
 }
 
-struct Buttons {
-    main: Rect,
-    second: Rect,
-}
-
-fn buttons(view: View) -> Buttons {
-    let row = Rect::centered_on(view.w / 2.0, view.h / 2.0 + 120.0, 460.0, 54.0);
-    let [main, second] = row.columns(20.0, [FILL, FILL]);
-    Buttons { main, second }
-}
-
-fn single_button(view: View) -> Rect {
-    Rect::centered_on(view.w / 2.0, view.h / 2.0 + 120.0, 280.0, 54.0)
-}
+/// The kit's panel in the middle, and under it the dashed box, the second button and the main one, as in the lobby.
+const PANEL: Rect = Rect::new(250.0, 110.0, 460.0, 250.0);
+const STATUS: Rect = Rect::new(70.0, 394.0, 400.0, 52.0);
+const SECOND: Rect = Rect::new(500.0, 394.0, 150.0, 52.0);
+const MAIN: Rect = Rect::new(680.0, 394.0, 230.0, 52.0);
 
 pub fn enter(state: &mut State) -> Transition {
     state.notice.clear();
@@ -168,6 +158,8 @@ enum Pressed {
     Second,
     /// Cancel the search or the accepted match.
     Single,
+    /// The sheet's back button: leave, or stop what is going on.
+    Back,
 }
 
 /// What Enter and Escape stand for; the clicks are in [`show`].
@@ -176,17 +168,20 @@ pub fn update(tick: &Tick, state: &mut State) -> Transition {
     if state.room.as_ref().is_some_and(|r| r.info.ranked.is_some()) {
         return Transition::Stay;
     }
-    let escape = match state.ranked.search {
-        Search::Idle => Pressed::Second,
-        Search::Searching { .. } | Search::Found { accepted: true, .. } => Pressed::Single,
-        Search::Found { accepted: false, .. } => Pressed::Second,
-    };
     if tick.pressed(KeyCode::Enter) {
         act(state, Pressed::Main)
     } else if tick.back() {
-        act(state, escape)
+        act(state, escape(&state.ranked))
     } else {
         Transition::Stay
+    }
+}
+
+/// What Escape and the back button stand for.
+const fn escape(ranked: &RankedView) -> Pressed {
+    match ranked.search {
+        Search::Idle | Search::Found { accepted: false, .. } => Pressed::Second,
+        Search::Searching { .. } | Search::Found { accepted: true, .. } => Pressed::Single,
     }
 }
 
@@ -212,196 +207,217 @@ fn act(state: &mut State, pressed: Pressed) -> Transition {
     Transition::Stay
 }
 
-/// Who the series is against: their portrait, name and ELO, centred on `cx`
-/// around `cy`.
-fn draw_opponent(
-    draw: &mut Draw,
-    pal: &Palette,
-    fonts: &mut Fonts,
-    (cx, cy): (f32, f32),
-    name: &str,
-    elo: i32,
-    picture: Option<&Image>,
-) {
-    let who = Persona { name, glow: 0.0, picture };
-    let elo = format!("ELO {elo}");
-    let pill = Pill { text: &elo, color: theme::GOLD, size: theme::size::LABEL };
-
-    ui::portrait(draw, pal, fonts, (cx, cy - 105.0), PORTRAIT_R, &who);
-    fonts.write(draw, Face::Display, name).center(cx, cy - 25.0).size(theme::size::TITLE).color(pal.text);
-    let left = cx - pill.width(fonts) / 2.0;
-    pill.draw(draw, fonts, (left, cy + 15.0));
-}
-
-fn opponent_avatar<'a>(room: Option<&'a Room>, ranked: &'a RankedView) -> Option<&'a str> {
-    let in_series = room.and_then(|r| r.info.ranked.as_ref());
-    match (in_series, &ranked.search) {
-        (Some(ranked), _) => ranked.opponent_avatar.as_deref(),
-        (None, Search::Found { opponent_avatar, .. }) => opponent_avatar.as_deref(),
-        _ => None,
-    }
-}
-
 fn clock(secs: u64) -> String {
     format!("{}:{:02}", secs / 60, secs % 60)
 }
 
 pub fn show(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, state: &mut State) -> Transition {
     match paint(ui, gui, state) {
+        Some(Pressed::Back) => act(state, escape(&state.ranked)),
         Some(pressed) => act(state, pressed),
         None => Transition::Stay,
     }
 }
 
-/// Draws the screen; returns the button clicked.
-fn paint(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, state: &State) -> Option<Pressed> {
-    let pal = gui.stage.palette();
-    let view = gui.stage.view();
-    let (cx, cy) = (view.w / 2.0, view.h / 2.0);
-    let picture = gui.images.get_opt(opponent_avatar(state.room.as_ref(), &state.ranked));
-    let b = buttons(view);
-    let line = |draw: &mut Draw, fonts: &mut Fonts, text: &str, y: f32, size: f32, color: Color| {
-        fonts.write(draw, Face::Text, text).center(cx, y).size(size).color(color);
-    };
-    let first_to = format!("Premier à {} manches", config::RANKED_WINS);
-    let found = |draw: &mut Draw, fonts: &mut Fonts, opponent: &str, elo: i32| {
-        line(draw, fonts, "Adversaire trouvé", cy - 200.0, theme::size::HEADING, pal.text_dim);
-        draw_opponent(draw, &pal, fonts, (cx, cy), opponent, elo, picture.as_ref());
-    };
+/// What the screen shows for the search's state: the panel's lines, the dashed box's text, and the buttons.
+struct Look {
+    panel: Panel,
+    status: String,
+    second: Option<&'static str>,
+    /// The main button's label, and whether it may be pressed.
+    main: Option<(String, bool)>,
+}
 
-    let mut canvas = gui.stage.screen_canvas(ui);
-    let ui = &mut *canvas;
-    gui.stage.page_header(ui, "Classé");
-    let mut pressed = None;
+enum Panel {
+    /// The player's ELO and record, before a search.
+    Own { elo: i32, record: Option<String> },
+    /// The time waited.
+    Searching { waited: String },
+    /// The opponent, and what is left of the time to accept, from 1 down to 0.
+    Found { name: String, elo: i32, left: Option<f32> },
+}
 
-    if let Some((lobby, ranked)) = state.room.as_ref().and_then(|r| Some((&r.info, r.info.ranked.as_ref()?))) {
-        found(ui.draw, &mut ui.cx.fonts, &ranked.opponent, ranked.opponent_elo);
-        line(ui.draw, &mut ui.cx.fonts, &first_to, cy + 55.0, theme::size::LABEL, pal.text_muted);
-        if let Some(n) = lobby.countdown {
-            ui.cx
-                .fonts
-                .write(ui.draw, Face::Display, &n.to_string())
-                .center(cx, cy + 135.0)
-                .size(theme::size::HERO)
-                .color(pal.title);
-        }
-        return None;
-    }
-
+fn look(state: &State, dots: &str) -> Look {
     let ranked = &state.ranked;
+    let first_to = format!("Premier à {} manches.", config::RANKED_WINS);
+    if let Some((lobby, series)) = state.room.as_ref().and_then(|r| Some((&r.info, r.info.ranked.as_ref()?))) {
+        let status = match lobby.countdown {
+            Some(n) => format!("La série commence dans {n}…"),
+            None => format!("{first_to} La série va commencer."),
+        };
+        let panel = Panel::Found { name: series.opponent.clone(), elo: series.opponent_elo, left: None };
+        return Look { panel, status, second: None, main: None };
+    }
     match &ranked.search {
-        Search::Idle => pressed = paint_idle(ui, gui, state),
+        Search::Idle => {
+            let elo = state.auth.as_ref().map_or(0, |a| a.elo);
+            let record = ranked
+                .stats
+                .as_ref()
+                .map(|s| format!("Séries: {} gagnées sur {}", s.ranked_series_won, s.ranked_series));
+            let (status, main) = match (ranked.casual_missing(), ranked.cooldown_left()) {
+                (Some(n), _) => {
+                    let plural = if n > 1 { "s" } else { "" };
+                    let why = format!("Jouez encore {n} partie{plural} amicale{plural} pour débloquer le classé.");
+                    (why, ("Rechercher".to_string(), false))
+                }
+                (None, Some(left)) => {
+                    ("Vous avez manqué une partie: attendez un peu.".into(), (format!("Dans {}", clock(left)), false))
+                }
+                (None, None) => {
+                    let secs = config::MATCH_ACCEPT_SECS;
+                    (format!("{first_to} Une partie trouvée s'accepte en {secs} s."), ("Rechercher".to_string(), true))
+                }
+            };
+            Look { panel: Panel::Own { elo, record }, status, second: None, main: Some(main) }
+        }
         Search::Searching { since } => {
-            let text = format!("Recherche d'un adversaire{}", gui.stage.waiting_dots(ui.cx));
-            gui.stage.next_second(ui.cx);
             let waited = clock((now_secs() - since).max(0.0) as u64);
-
-            line(ui.draw, &mut ui.cx.fonts, &text, cy - 40.0, theme::size::HEADING, pal.text);
-            line(ui.draw, &mut ui.cx.fonts, &waited, cy + 10.0, theme::size::EMPHASIS, pal.text_dim);
-            if widgets::button(ui, "single", single_button(view), "Annuler", true) {
-                pressed = Some(Pressed::Single);
-            }
+            let status = format!("Recherche d'un adversaire{dots}");
+            Look { panel: Panel::Searching { waited }, status, second: Some("Annuler"), main: None }
         }
         Search::Found { opponent, opponent_elo, deadline, accepted, .. } => {
             let total = f64::from(config::MATCH_ACCEPT_SECS);
-            let left = (deadline - now_secs()).clamp(0.0, total);
-            let bar = Rect::new(cx - 200.0, cy + 48.0, 400.0, 10.0);
-            let urgency = if left < 3.0 { theme::DANGER } else { pal.accent };
-            ui.cx.request_redraw();
-
-            found(ui.draw, &mut ui.cx.fonts, opponent, *opponent_elo);
-            ui.draw.rect(bar).radius(5.0).color(pal.surface);
-            ui.draw
-                .rect(Rect::new(bar.x(), bar.y(), bar.w() * (left / total) as f32, bar.h()))
-                .radius(5.0)
-                .color(urgency);
-            line(
-                ui.draw,
-                &mut ui.cx.fonts,
-                &format!("{} s", left.ceil() as u64),
-                cy + 80.0,
-                theme::size::EMPHASIS,
-                pal.text_dim,
-            );
+            let left = ((deadline - now_secs()).clamp(0.0, total) / total) as f32;
+            let panel = Panel::Found { name: opponent.clone(), elo: *opponent_elo, left: Some(left) };
             if *accepted {
-                line(
-                    ui.draw,
-                    &mut ui.cx.fonts,
-                    "En attente de l'adversaire...",
-                    cy + 104.0,
-                    theme::size::LABEL,
-                    pal.text_muted,
-                );
-                if widgets::button(ui, "single", single_button(view), "Annuler", true) {
-                    pressed = Some(Pressed::Single);
-                }
+                let status = format!("En attente de l'adversaire{dots}");
+                Look { panel, status, second: Some("Annuler"), main: None }
             } else {
-                if widgets::button(ui, "main", b.main, "Accepter", true) {
-                    pressed = Some(Pressed::Main);
-                }
-                if widgets::button(ui, "second", b.second, "Refuser", true) {
-                    pressed = Some(Pressed::Second);
-                }
+                let status = "Acceptez avant la fin du temps.".into();
+                Look { panel, status, second: Some("Refuser"), main: Some(("Accepter".into(), true)) }
             }
         }
     }
+}
 
-    if let Some((msg, color)) = state.notice.shown(&pal) {
-        line(ui.draw, &mut ui.cx.fonts, msg, view.h - 60.0, theme::size::EMPHASIS, color);
+/// Draws the screen; returns the button clicked.
+fn paint(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, state: &State) -> Option<Pressed> {
+    let dots = gui.stage.waiting_dots(ui.cx);
+    let look = look(state, &dots);
+    let picture = gui.images.get_opt(opponent_avatar(state));
+    if matches!(look.panel, Panel::Found { left: Some(_), .. }) {
+        ui.cx.request_redraw();
+    } else {
+        gui.stage.next_second(ui.cx);
     }
+    let sheet = Sheet::new(gui.stage.view(), gui.stage.since_entered());
+    let mut canvas = gui.stage.paper_canvas(ui);
+    let ui = &mut *canvas;
+    ui.draw.push_transform(sheet.transform());
+    let mut hints = Vec::new();
+    let escape = look.second.unwrap_or("Retour");
+    hints.push((
+        Hint { key: "Échap", label: escape, square: false },
+        if look.second.is_some() { Pressed::Second } else { Pressed::Back },
+    ));
+    if let Some((label, true)) = &look.main {
+        let label = if label == "Accepter" { "Accepter" } else { "Rechercher" };
+        hints.push((Hint { key: "Entrée", label, square: false }, Pressed::Main));
+    }
+    let shown: Vec<_> = hints.iter().map(|(hint, _)| *hint).collect();
+    let mut pressed = sheet.foot(ui, &shown).map(|k| hints[k].1);
+    sheet.paper(ui.draw);
+
+    ui.draw.push_transform(sheet.tilt());
+    panel(ui.draw, PANEL);
+    paint_panel(ui.draw, &mut ui.cx.fonts, &look.panel, picture.as_ref());
+    let status = state.notice.shown_on_paper().unwrap_or((&look.status, paper::INK));
+    // Without a second button, the box reaches where it would stand.
+    let status_box = if look.second.is_some() {
+        STATUS
+    } else {
+        Rect::new(STATUS.x(), STATUS.y(), SECOND.right() - STATUS.x(), STATUS.h())
+    };
+    dashed_box(ui.draw, &mut ui.cx.fonts, status_box, status, 1.0);
+    if let Some(label) = look.second {
+        if crate::ui::paper::button(ui, "second", SECOND, label, (false, true)) {
+            pressed = Some(Pressed::Second);
+        }
+    }
+    if let Some((label, enabled)) = &look.main {
+        if crate::ui::paper::button(ui, "main", MAIN, label, (true, *enabled)) {
+            pressed = Some(Pressed::Main);
+        }
+    }
+    ui.draw.pop_transform();
+    sheet.head(ui.draw, &mut ui.cx.fonts, ("Recherche", Some("Classé")), theme::paper::GREEN);
+    if sheet.back(ui) {
+        pressed = Some(Pressed::Back);
+    }
+    if let Some(n) = state.room.as_ref().and_then(|r| r.info.ranked.as_ref().and(r.info.countdown)) {
+        let text = n.to_string();
+        ui.cx
+            .fonts
+            .write(ui.draw, Face::Rounded, &text)
+            .center(480.0, 270.0)
+            .size(180.0)
+            .color(theme::paper::ACCENT)
+            .outlined(theme::paper::GREEN.shade);
+    }
+    ui.draw.pop_transform();
     pressed
 }
 
-/// The screen before any search: the player's ELO and record, and the button to search.
-fn paint_idle(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, state: &State) -> Option<Pressed> {
-    let pal = gui.stage.palette();
-    let view = gui.stage.view();
-    let (cx, cy) = (view.w / 2.0, view.h / 2.0);
-    let b = buttons(view);
-    let ranked = &state.ranked;
-    let line = |draw: &mut Draw, fonts: &mut Fonts, text: &str, y: f32, size: f32, color: Color| {
-        fonts.write(draw, Face::Text, text).center(cx, y).size(size).color(color);
-    };
-    let first_to = format!("Premier à {} manches", config::RANKED_WINS);
-    let mut pressed = None;
-    let elo = state.auth.as_ref().map_or(0, |a| a.elo);
-    let rule =
-        format!("Quand une partie sera trouvée, vous aurez {} secondes pour l'accepter.", config::MATCH_ACCEPT_SECS);
+/// The opponent's picture, once one is found.
+fn opponent_avatar(state: &State) -> Option<&str> {
+    match (state.room.as_ref().and_then(|r| r.info.ranked.as_ref()), &state.ranked.search) {
+        (Some(series), _) => series.opponent_avatar.as_deref(),
+        (None, Search::Found { opponent_avatar, .. }) => opponent_avatar.as_deref(),
+        _ => None,
+    }
+}
 
-    line(ui.draw, &mut ui.cx.fonts, "Votre ELO", cy - 170.0, theme::size::LABEL, pal.text_muted);
-    ui.cx
-        .fonts
-        .write(ui.draw, Face::Display, &elo.to_string())
-        .center(cx, cy - 115.0)
-        .size(theme::size::HERO)
-        .color(pal.title);
-    if let Some(stats) = &ranked.stats {
-        let record = format!("Séries: {} gagnées sur {}", stats.ranked_series_won, stats.ranked_series);
-        line(ui.draw, &mut ui.cx.fonts, &record, cy - 50.0, theme::size::EMPHASIS, pal.text);
-    }
-    line(ui.draw, &mut ui.cx.fonts, &first_to, cy, theme::size::LABEL, pal.text_dim);
-    line(ui.draw, &mut ui.cx.fonts, &rule, cy + 35.0, theme::size::BODY, pal.text_muted);
-
-    let (label, enabled) = match (ranked.casual_missing(), ranked.cooldown_left()) {
-        (Some(n), _) => {
-            let plural = if n > 1 { "s" } else { "" };
-            let why = format!("Jouez encore {n} partie{plural} amicale{plural} pour débloquer le classé.");
-            line(ui.draw, &mut ui.cx.fonts, &why, cy + 75.0, theme::size::BODY, theme::WARNING_TEXT);
-            ("Rechercher une partie".to_string(), false)
+/// The panel's lines, centred in it, right of the opponent's `picture` if there is one.
+fn paint_panel(draw: &mut Draw, fonts: &mut Fonts, panel: &Panel, picture: Option<&Image>) {
+    const PICTURE: Rect = Rect::new(PANEL.x() + 28.0, 170.0, 104.0, 104.0);
+    let picture = picture.filter(|_| matches!(panel, Panel::Found { .. }));
+    let x = match picture {
+        Some(picture) => {
+            draw.rect(Rect { min: PICTURE.min - 3.0, max: PICTURE.max + 3.0 }).color(paper::INK);
+            draw.image(picture, PICTURE);
+            (PICTURE.right() + PANEL.right()) / 2.0
         }
-        (None, Some(left)) => {
-            gui.stage.next_second(ui.cx);
-            (format!("Disponible dans {}", clock(left)), false)
-        }
-        (None, None) => ("Rechercher une partie".to_string(), true),
+        None => PANEL.center().x,
     };
-    if widgets::button(ui, "main", b.main, label.as_str(), enabled) {
-        pressed = Some(Pressed::Main);
+    let text = |draw: &mut Draw, fonts: &mut Fonts, text: &str, y: f32, size: f32, color: Color| {
+        fonts.write(draw, Face::Text, text).center(x, y).size(size).color(color);
+    };
+    let big = |draw: &mut Draw, fonts: &mut Fonts, text: &str, y: f32, size: f32| {
+        fonts
+            .write(draw, Face::Rounded, text)
+            .center(x, y)
+            .size(size)
+            .color(theme::paper::ACCENT)
+            .outlined(theme::paper::GREEN.shade);
+    };
+    match panel {
+        Panel::Own { elo, record } => {
+            text(draw, fonts, "Votre ELO", 150.0, 22.0, paper::INK_2);
+            big(draw, fonts, &elo.to_string(), 225.0, 96.0);
+            if let Some(record) = record {
+                text(draw, fonts, record, 305.0, 22.0, paper::INK);
+            }
+        }
+        Panel::Searching { waited } => {
+            text(draw, fonts, "Temps d'attente", 150.0, 22.0, paper::INK_2);
+            big(draw, fonts, waited, 235.0, 96.0);
+        }
+        Panel::Found { name, elo, left } => {
+            text(draw, fonts, "Adversaire", 150.0, 22.0, paper::INK_2);
+            let name = fonts.fit(Face::Rounded, name, 44.0, 2.0 * (PANEL.right() - 20.0 - x));
+            fonts.write(draw, Face::Rounded, &name).center(x, 205.0).size(44.0).color(paper::INK);
+            text(draw, fonts, &format!("ELO {elo}"), 255.0, 22.0, paper::INK_2);
+            if let Some(left) = left {
+                // The time left to accept: an ink track that empties, red in its last seconds.
+                let track = Rect::new(PANEL.x() + 40.0, 300.0, PANEL.w() - 80.0, 14.0);
+                draw.rect(track).color(paper::INK);
+                let inside = Rect { min: track.min + 3.0, max: track.max - 3.0 };
+                let fill = if *left < 0.3 { paper::RED.base } else { paper::ACCENT };
+                draw.rect(Rect::new(inside.x(), inside.y(), inside.w() * left, inside.h())).color(fill);
+            }
+        }
     }
-    if widgets::button(ui, "second", b.second, "Retour", true) {
-        pressed = Some(Pressed::Second);
-    }
-    pressed
 }
 
 #[cfg(test)]

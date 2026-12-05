@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::f32::consts::TAU;
 use std::sync::LazyLock;
 
@@ -15,6 +16,14 @@ pub enum Mood {
     Awake,
     Blinking,
     Popping,
+    // Not seen in play: for the menus' mascots.
+    /// One eye open, the other closed.
+    Wink,
+    Surprised,
+    /// Eyes cut by lids sloping down toward the middle.
+    Fierce,
+    /// Closed eyes and a ":3" mouth.
+    Joy,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -113,6 +122,11 @@ fn potato(draw: &mut Draw, p: &Puyo, (sx, sy): (f32, f32), dy: f32, color: Color
     draw.pop_transform();
 }
 
+/// Draws the puyo's outline filled with `color`, as large as its shadow.
+pub fn silhouette(draw: &mut Draw, p: &Puyo, color: Color) {
+    potato(draw, p, (1.0, 1.0), 0.0, color);
+}
+
 /// A puyo too small for its outline and face to be seen: a disc of its colour.
 pub fn dot(draw: &mut Draw, p: &Puyo) {
     let (cx, cy) = p.body_center();
@@ -133,45 +147,101 @@ pub fn layer(draw: &mut Draw, p: &Puyo, layer: Layer) {
 }
 
 pub fn face(draw: &mut Draw, p: &Puyo) {
-    let (rx, ry) = p.radii();
-    let (cx, cy) = p.body_center();
     let garbage = p.kind == PuyoType::Garbage;
     let ink =
         if garbage { game::GARBAGE_INK } else { mix(shade(game::puyo(p.kind)), Color::BLACK, 0.6) }.with_alpha(p.alpha);
-    let white = Color::WHITE.with_alpha(p.alpha);
-    let spread = rx * if garbage { 0.28 } else { 0.27 };
-    let eye_y = cy - ry * 0.06;
     for side in [-1.0, 1.0] {
-        let ex = cx + side * spread;
-        match p.mood {
-            Mood::Popping => {
-                let w = rx * 0.18;
-                draw.path(|path| {
-                    path.move_to(vec2(ex - w, eye_y + ry * 0.08))
-                        .quad_to(vec2(ex, eye_y - ry * 0.18), vec2(ex + w, eye_y + ry * 0.08));
-                })
-                .stroke_with(ink, ui::pointed(p.radius * 0.11).cap(Cap::Round));
-            }
-            Mood::Blinking => {
-                draw.line_with(
-                    vec2(ex - rx * 0.15, eye_y + ry * 0.08),
-                    vec2(ex + rx * 0.15, eye_y + ry * 0.08),
-                    p.radius * 0.1,
-                    Cap::Butt,
-                )
-                .color(ink);
-            }
-            Mood::Awake if garbage => {
-                draw.ellipse(vec2(ex, eye_y + ry * 0.08), vec2(rx * 0.1, ry * 0.13)).color(ink);
-            }
-            Mood::Awake => {
-                tilted_ellipse(draw, vec2(ex, eye_y), vec2(rx * 0.21, ry * 0.31), side * 0.18, white);
-                let (px, py) = (ex - side * rx * 0.05, eye_y + ry * 0.09);
-                draw.ellipse(vec2(px, py), vec2(rx * 0.13, ry * 0.2)).color(ink);
-                draw.circle(vec2(px - rx * 0.04, py - ry * 0.08), rx * 0.05).color(white);
-            }
+        let mood = match p.mood {
+            Mood::Wink if side < 0.0 => Mood::Awake,
+            Mood::Wink | Mood::Joy => Mood::Popping,
+            mood => mood,
+        };
+        eye(draw, p, mood, side, ink);
+    }
+    if p.mood == Mood::Joy && !garbage {
+        cat_mouth(draw, p, ink);
+    }
+}
+
+/// Draws the eye on `side` (-1 for the left one, 1 for the right one).
+fn eye(draw: &mut Draw, p: &Puyo, mood: Mood, side: f32, ink: Color) {
+    let (rx, ry) = p.radii();
+    let (cx, cy) = p.body_center();
+    let garbage = p.kind == PuyoType::Garbage;
+    let white = Color::WHITE.with_alpha(p.alpha);
+    let ex = cx + side * rx * if garbage { 0.28 } else { 0.27 };
+    let eye_y = cy - ry * 0.06;
+    match mood {
+        Mood::Popping => {
+            let w = rx * 0.18;
+            draw.path(|path| {
+                path.move_to(vec2(ex - w, eye_y + ry * 0.08))
+                    .quad_to(vec2(ex, eye_y - ry * 0.18), vec2(ex + w, eye_y + ry * 0.08));
+            })
+            .stroke_with(ink, ui::pointed(p.radius * 0.11).cap(Cap::Round));
+        }
+        Mood::Blinking => {
+            draw.line_with(
+                vec2(ex - rx * 0.15, eye_y + ry * 0.08),
+                vec2(ex + rx * 0.15, eye_y + ry * 0.08),
+                p.radius * 0.1,
+                Cap::Butt,
+            )
+            .color(ink);
+        }
+        _ if garbage => {
+            draw.ellipse(vec2(ex, eye_y + ry * 0.08), vec2(rx * 0.1, ry * 0.13)).color(ink);
+        }
+        Mood::Surprised => {
+            draw.ellipse(vec2(ex, eye_y - ry * 0.02), vec2(rx * 0.22, ry * 0.27)).color(white);
+            draw.circle(vec2(ex, eye_y), p.radius * 0.075).color(ink);
+        }
+        Mood::Fierce => fierce_eye(draw, p, ex, side, ink),
+        _ => {
+            tilted_ellipse(draw, vec2(ex, eye_y), vec2(rx * 0.21, ry * 0.31), side * 0.18, white);
+            let (px, py) = (ex - side * rx * 0.05, eye_y + ry * 0.09);
+            draw.ellipse(vec2(px, py), vec2(rx * 0.13, ry * 0.2)).color(ink);
+            draw.circle(vec2(px - rx * 0.04, py - ry * 0.08), rx * 0.05).color(white);
         }
     }
+}
+
+/// Draws an eye looking toward the middle, its top cut by a lid of the body's color.
+fn fierce_eye(draw: &mut Draw, p: &Puyo, ex: f32, side: f32, ink: Color) {
+    let (rx, ry) = p.radii();
+    let (_, cy) = p.body_center();
+    let white = Color::WHITE.with_alpha(p.alpha);
+    let eye_y = cy - ry * 0.06;
+    draw.ellipse(vec2(ex, eye_y + ry * 0.02), vec2(rx * 0.21, ry * 0.27)).color(white);
+    let pupil = vec2(ex - side * rx * 0.07, eye_y + ry * 0.1);
+    draw.ellipse(pupil, vec2(rx * 0.12, ry * 0.15)).color(ink);
+    draw.circle(pupil - vec2(rx * 0.03, ry * 0.05), rx * 0.04).color(white);
+    // The lid hides the eye above a line from high on the outside to low near the middle.
+    let top = eye_y - ry * 0.26;
+    let (outer, inner) = (ex + side * rx * 0.24, ex - side * rx * 0.22);
+    draw.polygon(&[
+        vec2(outer, top - ry * 0.04),
+        vec2(inner, eye_y - ry * 0.02),
+        vec2(inner, top - ry * 0.12),
+        vec2(outer, top - ry * 0.12),
+    ])
+    .color(p.base().with_alpha(p.alpha));
+    let lid = (vec2(outer + side * rx * 0.02, top - ry * 0.05), vec2(inner - side * rx * 0.02, eye_y - ry * 0.01));
+    draw.line_with(lid.0, lid.1, p.radius * 0.09, Cap::Round).color(ink);
+}
+
+/// Draws a ":3" mouth: two round lobes meeting in a soft point, the outer ends curling up a little.
+fn cat_mouth(draw: &mut Draw, p: &Puyo, ink: Color) {
+    let (rx, ry) = p.radii();
+    let (cx, cy) = p.body_center();
+    let (y, w) = (cy + ry * 0.3, rx * 0.14);
+    let (bottom, end, lift) = (y + ry * 0.112, 2.1 * w, y - ry * 0.021);
+    draw.path(|path| {
+        path.move_to(vec2(cx - end, lift))
+            .cubic_to(vec2(cx - end, bottom), vec2(cx - w * 0.15, bottom), vec2(cx, y))
+            .cubic_to(vec2(cx + w * 0.15, bottom), vec2(cx + end, bottom), vec2(cx + end, lift));
+    })
+    .stroke(ink, p.radius * 0.08);
 }
 
 /// An ellipse turned by `angle` about its center.
@@ -199,6 +269,34 @@ pub fn bridge(draw: &mut Draw, p: &Puyo, joint: Joint, cell: f32, layer: Layer) 
         Joint::Down => ((cx - w / 2.0, cy + dy), (w, cell)),
     };
     draw.rect(Rect::new(pos.0, pos.1, size.0, size.1)).color(color.with_alpha(p.alpha));
+}
+
+/// Draws resting puyos, given as column, row and color, joined to their neighbors of the same color as in a game's
+/// field.
+pub fn group(draw: &mut Draw, cells: &[(usize, usize, PuyoType)], at: impl Fn(usize, f32) -> (f32, f32), cell: f32) {
+    let kinds: HashSet<_> = cells.iter().copied().collect();
+    let puyos: Vec<Puyo> = cells.iter().map(|&(x, y, kind)| Puyo::new(kind, at(x, y as f32), cell / 2.0)).collect();
+    // Down on screen is a row lower.
+    let joints: Vec<(&Puyo, Joint)> = cells
+        .iter()
+        .zip(&puyos)
+        .flat_map(|(&(x, y, _), puyo)| {
+            let right = kinds.contains(&(x + 1, y, puyo.kind)).then_some((puyo, Joint::Right));
+            let down = (y > 0 && kinds.contains(&(x, y - 1, puyo.kind))).then_some((puyo, Joint::Down));
+            right.into_iter().chain(down)
+        })
+        .collect();
+    for side in [Layer::Shadow, Layer::Body] {
+        for &(puyo, joint) in &joints {
+            bridge(draw, puyo, joint, cell, side);
+        }
+        for puyo in &puyos {
+            layer(draw, puyo, side);
+        }
+    }
+    for puyo in &puyos {
+        face(draw, puyo);
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

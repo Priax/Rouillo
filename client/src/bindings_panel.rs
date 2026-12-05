@@ -1,18 +1,20 @@
 use aero::input::KeyCode;
+use aero::math::Vec2;
+use aero::ui::Ui;
 
-use crate::controls::{Action, Bindings, KeyBinding, ACTIONS, RESERVED};
-use crate::pads::Pads;
-use crate::theme;
+use crate::controls::{Action, Bindings, KeyBinding, RESERVED};
+use crate::pads::{Pad, Pads};
+use crate::theme::paper;
 use crate::tick::Tick;
-use crate::ui::{self, px, widgets, Face, Frame, Gui, Icon, Label, Rect, Typeset, View};
+use crate::ui::paper::panel_button;
+use crate::ui::{Face, Rect, Typeset};
 
-const TOP: f32 = 360.0;
-const TITLE_H: f32 = 48.0;
-const ROW_H: f32 = 36.0;
-const CELL_W: f32 = 140.0;
-const CELL_H: f32 = 31.0;
+/// A row and a cell of the grid, in the kit's units.
+const ROW_H: f32 = 31.0;
+const CELL_W: f32 = 160.0;
+const CELL_H: f32 = 28.0;
+const LABEL: f32 = 17.0;
 const RELABEL_FRAMES: u8 = 3;
-const SLOTS: [Slot; 3] = [Slot::Key(0), Slot::Key(1), Slot::Pad];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Slot {
@@ -25,26 +27,6 @@ pub struct BindingsPanel {
     capture: Option<(Action, Slot)>,
     relabel: Option<(Action, usize, KeyCode, u8)>,
     typed: Option<char>,
-}
-
-fn card(view: View) -> Rect {
-    Rect::centered_on(view.w / 2.0, TOP, 760.0, TITLE_H + ACTIONS as f32 * ROW_H + 12.0)
-}
-
-fn cell(view: View, row: usize, slot: Slot) -> Rect {
-    let col = match slot {
-        Slot::Key(i) => i,
-        Slot::Pad => 2,
-    };
-    let line = card(view).below(TITLE_H + 6.0).nth_row(row, ROW_H, 0.0);
-    let cells = line.inset([0.0, 0.0, 0.0, 300.0]).left_strip(3.0 * CELL_W + 20.0);
-
-    cells.columns(10.0, [px(CELL_W); 3])[col].middle(CELL_H)
-}
-
-pub fn reset_btn(view: View) -> Rect {
-    let back = Frame::of(view).back;
-    Rect::new(back.x() + back.w() + 20.0, back.y(), 260.0, back.h())
 }
 
 impl BindingsPanel {
@@ -109,78 +91,56 @@ impl BindingsPanel {
         false
     }
 
-    /// Draws the panel and answers its clicks: a cell clicked waits for a key or a button. Returns whether the
-    /// bindings changed and must be saved.
-    pub fn show(&mut self, ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, bindings: &mut Bindings) -> bool {
-        let pal = gui.stage.palette();
-        let view = gui.stage.view();
-        let c = card(view);
-        let reset = reset_btn(view);
-        let hint = match self.capture {
-            Some((_, Slot::Key(_))) => "Appuyez sur une touche (Échap: annuler, Retour arrière: effacer)",
-            Some((_, Slot::Pad)) => "Appuyez sur un bouton de la manette (Échap: annuler, Retour arrière: effacer)",
-            None => "Start met en pause, Select relance une partie terminée.",
-        };
-        let hint_color = if self.capturing() { pal.accent } else { pal.text_muted };
+    /// Draws the bindings in `panel`, one row per action, the columns the device in use needs: the two keys, or the
+    /// gamepad's button when `pad`. A cell clicked waits for a key or a button, which [`BindingsPanel::update`] takes.
+    /// What to press then is written on the line through `note_at`.
+    pub fn show(&mut self, ui: &mut Ui<'_>, panel: Rect, bindings: &Bindings, (pad, note_at): (bool, Vec2)) {
+        let slots: &[(Slot, &str)] =
+            if pad { &[(Slot::Pad, "Manette")] } else { &[(Slot::Key(0), "Touche 1"), (Slot::Key(1), "Touche 2")] };
+        // The names and the cells together, in the middle of the panel.
         let fonts = &mut ui.cx.fonts;
-
-        ui::card(ui.draw, &pal, c);
-        fonts
-            .write(ui.draw, Face::Display, "Touches")
-            .left(c.x() + 20.0, c.y() + TITLE_H / 2.0)
-            .size(theme::size::EMPHASIS)
-            .color(pal.text_dim);
-        for (slot, heading) in SLOTS.into_iter().zip(["Touche 1", "Touche 2", "Manette"]) {
-            let r = cell(view, 0, slot);
-            fonts
-                .write(ui.draw, Face::Text, heading)
-                .center(r.x() + r.w() / 2.0, c.y() + TITLE_H / 2.0)
-                .size(theme::size::SMALL)
-                .color(pal.text_muted);
+        let names = Action::ALL.into_iter().map(|a| fonts.width(Face::Text, a.label(), LABEL)).fold(0.0, f32::max);
+        let cells = slots.len() as f32 * (CELL_W + 10.0) - 10.0;
+        let middle = panel.center().x - (names + 20.0 + cells) / 2.0 + names + 10.0;
+        let head_y = panel.y() + 24.0;
+        let cell_x = |col: usize| middle + 10.0 + col as f32 * (CELL_W + 10.0);
+        for (col, (_, heading)) in slots.iter().enumerate() {
+            let x = cell_x(col) + CELL_W / 2.0;
+            ui.cx.fonts.write(ui.draw, Face::Rounded, heading).center(x, head_y).size(16.0).color(paper::INK_2);
         }
-        ui::divider(ui.draw, &pal, c.x() + 20.0, c.y() + TITLE_H, c.w() - 40.0);
 
         let mut clicked = None;
         for (row, action) in Action::ALL.into_iter().enumerate() {
-            let r = cell(view, row, Slot::Pad);
-            ui.cx
-                .fonts
-                .write(ui.draw, Face::Text, action.label())
-                .left(c.x() + 20.0, r.y() + r.h() / 2.0)
-                .size(theme::size::BODY)
-                .color(pal.text);
-            for (col, slot) in SLOTS.into_iter().enumerate() {
-                let rect = cell(view, row, slot);
-                let name = match slot {
-                    Slot::Key(i) => bindings.key(action, i).map(|k| k.label.clone()),
-                    Slot::Pad => bindings.pad(action).map(|p| p.label().to_owned()),
-                }
-                .unwrap_or_else(|| "-".to_owned());
+            let y = head_y + 34.0 + row as f32 * ROW_H;
+            let fonts = &mut ui.cx.fonts;
+            fonts.write(ui.draw, Face::Text, action.label()).right(middle - 10.0, y).size(LABEL).color(paper::INK);
+            for (col, &(slot, _)) in slots.iter().enumerate() {
+                let rect = Rect::new(cell_x(col), y - CELL_H / 2.0, CELL_W, CELL_H);
                 let waiting = self.capture == Some((action, slot));
-                let label = if waiting { Label::Icon(Icon::Busy) } else { Label::Text(&name) };
-                if widgets::button(ui, ("binding", row, col), rect, label, true) {
+                let name = match slot {
+                    _ if waiting => "…".to_owned(),
+                    Slot::Key(i) => bindings.key(action, i).map_or_else(|| "-".to_owned(), |k| k.label.clone()),
+                    Slot::Pad => bindings.pad(action).map_or("-", Pad::label).to_owned(),
+                };
+                if panel_button(ui, ("binding", row, col), rect, &name, (waiting, true)) {
                     clicked = Some((action, slot));
                 }
             }
         }
 
-        ui.cx
-            .fonts
-            .write(ui.draw, Face::Text, hint)
-            .left(reset.x() + reset.w() + 20.0, reset.y() + reset.h() / 2.0)
-            .size(theme::size::SMALL)
-            .color(hint_color);
-        let reset_all = widgets::button(ui, "reset bindings", reset, "Touches par défaut", true);
+        let note = match self.capture {
+            Some((_, Slot::Key(_))) => Some("Appuyez sur une touche. Échap annule, Retour arrière efface."),
+            Some((_, Slot::Pad)) => Some("Appuyez sur un bouton. Échap annule, Retour arrière efface."),
+            None => None,
+        };
+        if let Some(note) = note {
+            ui.cx.fonts.write(ui.draw, Face::Text, note).center(note_at.x, note_at.y).size(15.0).color(paper::INK);
+        }
 
         if let Some(cell) = clicked.filter(|_| !self.capturing()) {
             self.capture = Some(cell);
             // The key that answers must reach the capture, not the button it was asked from.
             ui.blur();
         }
-        if reset_all {
-            *bindings = Bindings::default();
-            return true;
-        }
-        false
     }
 }

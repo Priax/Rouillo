@@ -1,6 +1,7 @@
 use aero::draw::Draw;
 use aero::geom::Color;
 use aero::math::Vec2;
+use aero::text::Outline;
 
 use super::{Face, Fonts, Typeset};
 
@@ -21,6 +22,7 @@ pub struct Text<'a> {
     color: Color,
     h: HAlign,
     middle: bool,
+    outline: Option<Color>,
 }
 
 impl<'a> Text<'a> {
@@ -35,6 +37,7 @@ impl<'a> Text<'a> {
             color: Color::WHITE,
             h: HAlign::Left,
             middle: false,
+            outline: None,
         }
     }
 
@@ -50,6 +53,12 @@ impl<'a> Text<'a> {
 
     pub fn color(&mut self, color: Color) -> &mut Self {
         self.color = color;
+        self
+    }
+
+    /// Outlines the text in `color` and drops a copy of it in `color` below, as the titles of the new look.
+    pub fn outlined(&mut self, color: Color) -> &mut Self {
+        self.outline = Some(color);
         self
     }
 
@@ -95,6 +104,14 @@ impl Drop for Text<'_> {
         };
         let y = if self.middle { shown.y * 0.5 } else { 0.0 };
         let at = Vec2::new(self.pos.0 - x, self.pos.1 - y);
-        self.fonts.draw_line(self.draw, line, at, self.color);
+        let Some(ink) = self.outline else {
+            self.fonts.draw_line(self.draw, line, at, self.color);
+            return;
+        };
+        let laid = self.fonts.laid(line.0, line.1, line.2);
+        let outline = Outline::new(ink, self.size * 0.12);
+        let drop = Vec2::new(0.0, self.size * 0.07);
+        self.draw.text_outlined_colored(self.fonts, &laid, at + drop, ink, outline);
+        self.draw.text_outlined_colored(self.fonts, &laid, at, self.color, outline);
     }
 }

@@ -11,16 +11,19 @@ use super::text::Text;
 
 const TEXT: &[u8] = include_bytes!("../../../assets/fonts/Nunito-ExtraBold.ttf");
 const DISPLAY: &[u8] = include_bytes!("../../../assets/fonts/SairaCondensed-Bold.ttf");
+const ROUNDED: &[u8] = include_bytes!("../../../assets/fonts/Fredoka-Bold.ttf");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Face {
     Text,
     Display,
+    /// Fredoka, the display face of the screens already in the new look; it replaces Display once they all are.
+    Rounded,
 }
 
-/// The game's two families and how their sizes turn into Aero's: a size spans the font's ascent and descent, as the
+/// The game's families and how their sizes turn into Aero's: a size spans the font's ascent and descent, as the
 /// game's sizes always have, rather than its em.
-pub struct Faces([Family; 2]);
+pub struct Faces([Family; 3]);
 
 struct Family {
     name: String,
@@ -30,6 +33,11 @@ struct Family {
 static FACES: OnceLock<Faces> = OnceLock::new();
 
 impl Faces {
+    /// The em of `face` at size 1.
+    pub fn em_per_size(&self, face: Face) -> f32 {
+        self.0[face as usize].em_per_size
+    }
+
     /// A size spanning the font's ascent and descent, its lines as tall.
     pub fn style(&self, face: Face, size: f32) -> TextStyle<'_> {
         let family = &self.0[face as usize];
@@ -48,11 +56,11 @@ pub fn register(fonts: &mut Fonts) {
         name: fonts.add(data).into_iter().next().expect("the bundled fonts are valid"),
         em_per_size: FontMetrics::of(data).and_then(|m| m.em_per_height()).expect("the bundled fonts have metrics"),
     };
-    let faces = Faces([family(TEXT), family(DISPLAY)]);
+    let faces = Faces([family(TEXT), family(DISPLAY), family(ROUNDED)]);
     let _ = FACES.set(faces);
 }
 
-/// Text the game's way, in its two faces and its sizes, on Aero's fonts.
+/// Text the game's way, in its faces and its sizes, on Aero's fonts.
 pub trait Typeset {
     /// One line of text, drawn once the builder goes: at the top left of its position until told otherwise.
     fn write<'a>(&'a mut self, draw: &'a mut Draw, face: Face, text: &'a str) -> Text<'a>;

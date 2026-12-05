@@ -1,4 +1,3 @@
-use aero::input::KeyCode;
 use shared::api::{Auth, Score, SoloBest};
 use shared::cpu::{Cpu, Difficulty, Style};
 use shared::{config, Board, GameState, IncomingGarbage, RoomSetting, RoomSettings, Targeting};
@@ -7,21 +6,16 @@ use crate::draw::Hud;
 use crate::nav::Transition;
 use crate::state::{GameSession, Input, Player, Rival, Screen, State};
 use crate::tick::Tick;
-use crate::ui::widgets::Pick;
-use crate::ui::{self, px, widgets, Face, Frame, Gui, Icon, Pill, Rect, Size, Typeset, View, FILL};
-use crate::{board_size, http, logic, rooms, theme};
+use crate::ui::{self, Gui};
+use crate::{board_size, http, logic, rooms};
+
+pub mod foes;
+mod setup;
+
+pub use setup::{show as show_setup, update as update_setup};
 
 /// The most CPUs a solo game takes on: each one thinks on this device.
 pub const MAX_OPPONENTS: usize = 3;
-
-const ROW_H: f32 = 44.0;
-const ROW_GAP: f32 = 12.0;
-/// The opponents' rows stand a little lower than tiles would.
-const FOES_TOP: f32 = 8.0;
-const CARD_GAP: f32 = 24.0;
-const GAME_W: f32 = 420.0;
-const FOES_W: f32 = 600.0;
-const ADD_W: f32 = 260.0;
 
 /// What lasts between solo games: the settings and the best score.
 pub struct Solo {
@@ -31,6 +25,12 @@ pub struct Solo {
     /// A guest's best lives on the device, an account's on the server.
     pub best: u32,
     pub best_slot: Option<crate::http::Json<SoloBest>>,
+    /// The portrait under the cursor on the opponents' screen.
+    pub cursor: usize,
+    /// The settings' row with the band.
+    pub row: usize,
+    /// The portrait under the cursor while the pilot's character is picked on the grid.
+    pub picking: Option<usize>,
 }
 
 impl Solo {
@@ -40,6 +40,9 @@ impl Solo {
             sizing: false,
             best: crate::state::load_best_score(),
             best_slot: None,
+            cursor: foes::START,
+            row: 0,
+            picking: None,
         }
     }
 }
@@ -53,8 +56,6 @@ pub struct SoloSettings {
     room: RoomSettings,
 }
 
-/// The settings of the game itself, before the opponents.
-const GAME_ROWS: usize = 5;
 const PILOT_ROW: usize = 0;
 const PILOT_STYLE_ROW: usize = 1;
 const SIZE_ROW: usize = 2;
@@ -116,9 +117,9 @@ impl SoloSettings {
         }
     }
 
-    fn add_opponent(&mut self) {
+    /// Adds an opponent of `style`, at the normal difficulty, unless there are already the most.
+    fn add_opponent(&mut self, style: Style) {
         if self.opponents.len() < MAX_OPPONENTS {
-            let style = Style::ALL[self.opponents.len() % Style::ALL.len()];
             self.opponents.push((Difficulty::Normal, style));
         }
     }
@@ -127,43 +128,6 @@ impl SoloSettings {
     /// standard board.
     fn counts_for_best(&self) -> bool {
         self.pilot.is_none() && self.opponents.is_empty() && board_size::is_standard(&self.room.rules)
-    }
-
-    /// Whether row `i` may be changed now: the pilot's character only with a pilot.
-    /// Where row `i`'s value stands among those it can take, as [`rooms::setting_place`] says.
-    fn place(&self, i: usize) -> (usize, usize, bool) {
-        match i {
-            PILOT_ROW => {
-                let at = pilot_options().iter().position(|&p| p == self.pilot).unwrap_or(0);
-                (at, pilot_options().len(), true)
-            }
-            PILOT_STYLE_ROW if self.pilot.is_some() => {
-                (Style::ALL.iter().position(|&s| s == self.pilot_style).unwrap_or(0), Style::ALL.len(), true)
-            }
-            PILOT_STYLE_ROW | SIZE_ROW => (0, 1, false),
-            LEVEL_ROW => rooms::setting_place(&self.room, RoomSetting::StartingLevel),
-            _ => rooms::setting_place(&self.room, RoomSetting::Colors),
-        }
-    }
-
-    /// The text of row `i` with its value at place `at`.
-    fn text_at(&self, i: usize, at: usize) -> String {
-        match i {
-            PILOT_ROW => pilot_name(pilot_options()[at]),
-            PILOT_STYLE_ROW if self.pilot.is_some() => Style::ALL[at].character().to_owned(),
-            LEVEL_ROW => rooms::setting_value(
-                &rooms::setting_at(&self.room, RoomSetting::StartingLevel, at),
-                RoomSetting::StartingLevel,
-            ),
-            COLORS_ROW => {
-                rooms::setting_value(&rooms::setting_at(&self.room, RoomSetting::Colors, at), RoomSetting::Colors)
-            }
-            _ => self.value(i),
-        }
-    }
-
-    fn editable(&self, i: usize) -> bool {
-        i != PILOT_STYLE_ROW || self.pilot.is_some()
     }
 }
 
@@ -411,64 +375,6 @@ pub fn update_game(tick: &Tick, state: &mut State, game: &mut SoloGame) -> Trans
     Transition::Stay
 }
 
-/// The settings screen: the game's settings in one card, the opponents in
-/// another, side by side or one above the other on a narrow screen.
-struct Setup {
-    game: Rect,
-    foes: Rect,
-    view_w: f32,
-}
-
-/// An opponent's row: its number, its difficulty, its character, the
-/// button that takes it away.
-struct FoeRow {
-    number: Rect,
-    difficulty: Rect,
-    style: Rect,
-    remove: Rect,
-}
-
-impl Setup {
-    fn new(view: View) -> Self {
-        let body = Frame::of(view).body;
-        let game_h = ui::card_height(GAME_ROWS as f32 * ui::TILE_H);
-        let foes_h = ui::card_height(FOES_TOP + (MAX_OPPONENTS + 1) as f32 * (ROW_H + ROW_GAP));
-
-        let (game, foes) = if view.portrait() {
-            let game = body.top_strip(game_h).max_width(FOES_W);
-            let below = body.below(game_h + CARD_GAP);
-            (game, below.top_strip(foes_h).max_width(FOES_W))
-        } else {
-            let both = body.top_strip(game_h.max(foes_h)).max_width(GAME_W + CARD_GAP + FOES_W);
-            (both.left_strip(GAME_W), both.right_strip(FOES_W))
-        };
-        Self { game, foes, view_w: view.w }
-    }
-
-    fn tile(&self, i: usize) -> Rect {
-        ui::card_body(self.game).nth_row(i, ui::TILE_H, 0.0)
-    }
-
-    fn row(&self, i: usize) -> Rect {
-        ui::card_body(self.foes).inset([FOES_TOP, 0.0, 0.0, 0.0]).nth_row(i, ROW_H, ROW_GAP)
-    }
-
-    fn foe(&self, i: usize) -> FoeRow {
-        let [number, difficulty, style, remove] =
-            self.row(i).columns(20.0, [px(24.0), FILL, Size::fill(1.3), px(ROW_H)]);
-        FoeRow { number, difficulty, style, remove }
-    }
-
-    fn add(&self, opponents: usize) -> Rect {
-        self.row(opponents).centered(ADD_W, ROW_H)
-    }
-
-    fn action_row(&self, k: usize) -> Rect {
-        let lower = if self.foes.bottom() > self.game.bottom() { self.foes } else { self.game };
-        ui::action_row(lower, self.view_w, k)
-    }
-}
-
 /// Draws the game and answers its clicks: leaving, playing again, aiming.
 pub fn show_game(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, state: &State, game: &mut SoloGame) -> Transition {
     let clicks = crate::draw::draw_game(ui, &game.session, gui, game.hud(state.solo.best));
@@ -479,22 +385,6 @@ pub fn show_game(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, state: &State, game: 
         *game = SoloGame::new(game.settings.clone());
     } else if !game.idle() && game.pilot.is_none() && !game.knocked_out() {
         logic::choose_target(&crate::controls::Frame::default(), clicks.click, &mut game.session);
-    }
-    Transition::Stay
-}
-
-/// What the setup does with the keys; its clicks are in [`show_setup`].
-pub fn update_setup(tick: &Tick, state: &mut State) -> Transition {
-    if state.solo.sizing {
-        let action = board_size::update_keys(tick, true);
-        apply_size(state, action);
-        return Transition::Stay;
-    }
-    if tick.pressed(KeyCode::Enter) {
-        return start(state);
-    }
-    if tick.back() {
-        return Transition::To(Screen::PlayMenu);
     }
     Transition::Stay
 }
@@ -513,103 +403,6 @@ fn apply_size(state: &mut State, action: Option<board_size::Action>) {
         }
         None => {}
     }
-}
-
-pub fn show_setup(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, state: &mut State) -> Transition {
-    let pal = gui.stage.palette();
-    let view = gui.stage.view();
-    let setup = Setup::new(view);
-    let best = format!("Meilleur score: {}", state.solo.best);
-    let settings = &mut state.solo.settings;
-
-    let mut canvas = gui.stage.screen_canvas(ui);
-    let ui = &mut *canvas;
-    gui.stage.page_header(ui, "Solo");
-    if state.solo.best > 0 {
-        let pill = [Pill::small(&best, theme::GOLD)];
-        ui::pills_ending_at(ui.draw, &mut ui.cx.fonts, &pill, view.w - 60.0, theme::HEADER_H / 2.0);
-    }
-
-    ui::panel_card(ui.draw, &pal, &mut ui.cx.fonts, setup.game, "Partie");
-    let mut sizing = false;
-    for i in 0..GAME_ROWS {
-        let (tile, label, value) = (setup.tile(i), SoloSettings::label(i), settings.value(i));
-        if i == SIZE_ROW {
-            sizing = widgets::button_tile(ui, gui, ("game", i), tile, (label, &value));
-        } else {
-            let (at, count, wrap) = settings.place(i);
-            let text = |k: usize| settings.text_at(i, k);
-            let pick = Pick { at, count, text: &text, wrap };
-            let picked = widgets::stepper_tile(ui, gui, ("game", i), tile, (label, pick), settings.editable(i));
-            if let Some(to) = picked {
-                let steps = pick.steps_to(to);
-                for _ in 0..steps.unsigned_abs() {
-                    settings.adjust(i, steps.signum());
-                }
-            }
-        }
-    }
-
-    ui::panel_card(ui.draw, &pal, &mut ui.cx.fonts, setup.foes, "Adversaires");
-    let mut removed = None;
-    for i in 0..settings.opponents.len() {
-        let (difficulty, style) = settings.opponents[i];
-        let row = setup.foe(i);
-        let (x, y) = row.number.center().into();
-        ui.cx
-            .fonts
-            .write(ui.draw, Face::Display, &(i + 1).to_string())
-            .center(x, y)
-            .size(theme::size::EMPHASIS)
-            .color(pal.text_dim);
-        let difficulties = |k: usize| Difficulty::ALL[k].label().to_owned();
-        let styles = |k: usize| Style::ALL[k].character().to_owned();
-        let parts = [
-            (
-                row.difficulty,
-                format!("Difficulté de l'adversaire {}", i + 1),
-                Pick::cycling(&Difficulty::ALL, &difficulty, &difficulties),
-            ),
-            (row.style, format!("Personnage de l'adversaire {}", i + 1), Pick::cycling(&Style::ALL, &style, &styles)),
-        ];
-        for (part, (band, name, pick)) in parts.into_iter().enumerate() {
-            if let Some(to) = widgets::stepper_band(ui, ("foe", i, part), band, &name, pick, true) {
-                let steps = pick.steps_to(to);
-                for _ in 0..steps.unsigned_abs() {
-                    settings.adjust_opponent(i, part, steps.signum());
-                }
-            }
-        }
-        if widgets::button(ui, ("remove", i), row.remove, Icon::Close, true) {
-            removed = Some(i);
-        }
-    }
-    let count = settings.opponents.len();
-    if count < MAX_OPPONENTS && widgets::button(ui, "add", setup.add(count), "Ajouter un CPU", true) {
-        settings.add_opponent();
-    }
-    if let Some(i) = removed {
-        settings.opponents.remove(i);
-    }
-
-    let launch = widgets::menu_bar(ui, gui, setup.action_row(0), ("Lancer la partie", theme::bar::GREEN), true);
-    let back = widgets::menu_bar(ui, gui, setup.action_row(1), ("Retour", theme::bar::RED), true);
-
-    if sizing {
-        state.solo.sizing = true;
-    }
-    if state.solo.sizing {
-        let action = board_size::show(ui, gui, &state.solo.settings.room.rules, true);
-        apply_size(state, action);
-        return Transition::Stay;
-    }
-    if launch {
-        return start(state);
-    }
-    if back {
-        return Transition::To(Screen::PlayMenu);
-    }
-    Transition::Stay
 }
 
 #[cfg(test)]
@@ -716,18 +509,17 @@ mod tests {
     #[test]
     fn opponents_are_added_up_to_the_most_and_set_one_by_one() {
         let mut settings = SoloSettings::default();
-        for _ in 0..MAX_OPPONENTS + 2 {
-            settings.add_opponent();
+        for style in Style::ALL {
+            settings.add_opponent(style);
         }
         assert_eq!(settings.opponents.len(), MAX_OPPONENTS);
-        assert_eq!(settings.opponents[1], (Difficulty::Normal, Style::Harasser), "each one a new character");
+        assert_eq!(settings.opponents[1], (Difficulty::Normal, Style::Harasser));
         settings.adjust_opponent(1, 0, 1);
         settings.adjust_opponent(1, 1, -1);
         assert_eq!(settings.opponents[1], (Difficulty::Hard, Style::Balanced));
         assert_eq!(settings.value(PILOT_ROW), "Joueur");
         settings.adjust(PILOT_STYLE_ROW, 1);
         assert_eq!(settings.value(PILOT_STYLE_ROW), "-", "a character for no CPU");
-        assert!(!settings.editable(PILOT_STYLE_ROW));
         settings.adjust(PILOT_ROW, -1);
         assert_eq!(settings.value(PILOT_ROW), "IA Pro");
         settings.adjust(PILOT_STYLE_ROW, -1);
@@ -736,29 +528,6 @@ mod tests {
         assert_eq!(game.session.name_of(1), "Personnage 6 (Pro)", "the pilot plays as picked");
         settings.adjust(LEVEL_ROW, 1);
         assert_eq!(settings.room.rules.starting_level, 2);
-    }
-
-    #[test]
-    fn the_settings_and_the_opponents_stay_in_their_cards() {
-        for view in [View::default(), View::fit(393.0, 852.0)] {
-            let setup = Setup::new(view);
-            let inside = |r: Rect, card: Rect| {
-                let body = ui::card_body(card);
-                r.x() >= body.x()
-                    && r.x() + r.w() <= body.x() + body.w()
-                    && r.y() >= body.y()
-                    && r.bottom() <= card.bottom()
-            };
-            for i in 0..GAME_ROWS {
-                assert!(inside(setup.tile(i), setup.game), "tile {i} out of its card in {view:?}");
-            }
-            for i in 0..=MAX_OPPONENTS {
-                assert!(inside(setup.row(i), setup.foes), "row {i} out of its card in {view:?}");
-            }
-            let (first, last) = (setup.action_row(0), setup.action_row(1));
-            assert!(first.y() > setup.game.bottom().max(setup.foes.bottom()));
-            assert!(last.bottom() <= view.h, "the actions run off {view:?}");
-        }
     }
 
     #[test]
@@ -775,7 +544,7 @@ mod tests {
         settings.pilot = Some(Difficulty::Easy);
         assert!(!settings.counts_for_best(), "played by a CPU");
         settings.pilot = None;
-        settings.add_opponent();
+        settings.add_opponent(Style::Builder);
         assert!(!settings.counts_for_best(), "against a CPU");
     }
 

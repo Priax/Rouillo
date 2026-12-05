@@ -8,8 +8,9 @@ use shared::{Board, GameState, Phase, PuyoType, Rules, Targeting};
 use crate::config;
 use crate::sprites::{self, Joint, Layer, Mood, Nuisance, Puyo};
 use crate::state::GameSession;
-use crate::theme::{self, game, Palette};
-use crate::ui::{widgets, Face, Fonts, Gui, Rect, Typeset, View};
+use crate::theme::{self, game, paper, Palette};
+use crate::ui::paper::{about, halftone_alpha, moved, skew_x};
+use crate::ui::{Face, Fonts, Gui, Icon, Rect, Typeset, View};
 
 pub const FRAME_PAD: f32 = 10.0;
 pub const BOARD_W: f32 = config::GRID_WIDTH as f32 * config::CELL_SIZE;
@@ -22,10 +23,12 @@ const TRAY_H: f32 = 34.0;
 const PANEL_H: f32 = 50.0;
 const LABEL_H: f32 = 42.0;
 const STAT_GAP: f32 = 18.0;
-const VALUE_SIZE: f32 = 40.0;
 const RADIUS: f32 = config::CELL_SIZE * 0.5;
-const HEADER_H: f32 = config::CELL_SIZE + TRAY_H + 86.0;
-const FOOTER_H: f32 = 20.0;
+const HEADER_H: f32 = config::CELL_SIZE + TRAY_H + 30.0;
+/// Under a board: its score, then its name on a slanted bar.
+const FOOTER_H: f32 = SCORE_H + NAME_BAR_H + 26.0;
+const SCORE_H: f32 = 44.0;
+const NAME_BAR_H: f32 = 46.0;
 const HIDDEN_ALPHA: f32 = 0.55;
 const HIDDEN: usize = config::VISIBLE_ROW_OFFSET;
 
@@ -41,7 +44,6 @@ const DOTS_BELOW: f32 = 5.0;
 const THUMB_NAME_MIN: f32 = 11.0;
 const STRATEGY_H: f32 = 40.0;
 const STRATEGY_GAP: f32 = 8.0;
-const EXIT_ROW_H: f32 = 60.0;
 const DUEL_GAP: f32 = 24.0;
 const FALL_STEPS_PER_CELL: f32 = config::CELL_PX as f32;
 
@@ -78,15 +80,27 @@ struct GameLayout {
     /// With more than one rival, each one's small board, in `rivals` order.
     thumbs: Vec<Rect>,
     thumb_scale: f32,
+    /// Whether one rival plays beside: `theirs` holds its board.
+    duel: bool,
 }
 
 fn natural_size(board: &Board) -> (f32, f32) {
     (board.width() as f32 * config::CELL_SIZE, (board.height() - config::VISIBLE_ROW_OFFSET) as f32 * config::CELL_SIZE)
 }
 
+/// The height of the replay's bar at the bottom of the window, in the kit's units.
+pub const REPLAY_BAR: f32 = 50.0;
+
+/// Returns the replay bar's scale from the kit's units to the window's.
+pub fn replay_scale(view: View) -> f32 {
+    (view.w / 960.0).min(view.h / 540.0)
+}
+
 impl GameLayout {
-    fn new(view: View, session: &GameSession) -> Self {
-        let (win_w, win_h) = view.size();
+    /// Lays the boards out in `view`, above the `bottom` pixels the replay's bar takes.
+    fn new(view: View, session: &GameSession, bottom: f32) -> Self {
+        let (win_w, full_h) = view.size();
+        let win_h = full_h - bottom;
         let natural = natural_size(&session.predicted_board);
         let column = COLUMN_W + SIDE_GAP;
         let rivals = session.rivals.len();
@@ -136,6 +150,7 @@ impl GameLayout {
             scale,
             thumbs,
             thumb_scale,
+            duel: rivals == 1,
         }
     }
 
@@ -185,7 +200,7 @@ impl GameLayout {
 
 /// Where the in-game chat goes when small boards take the screen's sides.
 pub fn game_chat_area(view: View, session: &GameSession) -> Option<Rect> {
-    GameLayout::new(view, session).chat_area()
+    GameLayout::new(view, session, 0.0).chat_area()
 }
 
 /// The number of columns and the scale that show `n` framed boards largest
@@ -319,7 +334,7 @@ impl Hud {
     /// The name of a rival without one.
     const fn rival_name(self) -> &'static str {
         match self {
-            Self::Online(_) | Self::Replay => "OPPONENT",
+            Self::Online(_) | Self::Replay => "Adversaire",
             Self::Solo { .. } => "CPU",
         }
     }
@@ -373,7 +388,7 @@ impl Overlay {
 /// The title of a watched game's end: the winning team, or the player.
 fn winner(session: &GameSession, team: u8) -> String {
     if let Some((name, _)) = theme::team(team) {
-        return format!("L'ÉQUIPE {} GAGNE", name.to_uppercase());
+        return format!("L'équipe {name} gagne !");
     }
 
     let slot = if session.large.team == team {
@@ -381,21 +396,24 @@ fn winner(session: &GameSession, team: u8) -> String {
     } else {
         session.rivals.iter().find(|r| r.player.team == team).map_or(0, |r| r.player.slot)
     };
-    format!("{} WINS", session.name_of(slot))
+    format!("{} gagne !", session.name_of(slot))
 }
 
 /// Draws a game, and returns what was clicked for the update to come.
 pub fn draw_game(ui: &mut aero::ui::Ui<'_>, session: &GameSession, gui: &mut Gui, hud: Hud) -> GameClicks {
     ui.cx.request_redraw();
-    let layout = GameLayout::new(gui.stage.view(), session);
-    let pal = gui.stage.palette();
+    let view = gui.stage.view();
+    let bottom = if matches!(hud, Hud::Replay) { REPLAY_BAR * replay_scale(view) } else { 0.0 };
+    let layout = GameLayout::new(view, session, bottom);
+    // The game is drawn on paper: its texts in ink.
+    let mut pal = gui.stage.palette();
+    (pal.text, pal.text_dim, pal.text_muted) = (paper::INK, paper::INK_2, paper::INK_3);
     let time = gui.stage.time() as f32;
     let pointer = arena_pointer(ui, &layout, session);
     let fonts = &mut ui.cx.fonts;
     let draw = &mut *ui.draw;
 
-    draw.background(game::BACKGROUND);
-    draw_backdrop(draw, layout.win_w, layout.win_h, time);
+    crate::ui::paper::backdrop(draw, layout.win_w, view.h);
 
     if !layout.thumbs.is_empty() {
         draw_arena(draw, &pal, fonts, &pointer, session, &layout, time);
@@ -404,22 +422,22 @@ pub fn draw_game(ui: &mut aero::ui::Ui<'_>, session: &GameSession, gui: &mut Gui
     draw_sidebar(draw, &pal, fonts, session, &layout, hud, time);
     draw_chain_anim(draw, fonts, session.fx.chain_display, layout.mine);
     if let Hud::Online(Role { watchers: 1.., .. }) = hud {
-        draw_watchers(draw, &pal, fonts, hud, layout.win_w);
+        draw_watchers(draw, fonts, hud, layout.win_w);
     }
 
     if session.fx.all_clear_timer > 0.0 {
         let alpha = (session.fx.all_clear_timer / 3.0).min(1.0);
         let (cx, cy) = (layout.mine.x() + layout.mine.w() / 2.0, layout.mine.y() + layout.mine.h() / 2.0);
-        shadowed(draw, fonts, "ALL CLEAR!", (cx, cy), theme::size::TITLE, game::ALL_CLEAR.with_alpha(alpha));
+        shadowed(draw, fonts, "All Clear !", (cx, cy), 56.0, paper::ACCENT.with_alpha(alpha));
     }
 
     let mut clicks = GameClicks { click: pointer.click, ..GameClicks::default() };
     match Overlay::of(session, hud) {
-        Some(Overlay::Out) => clicks.leave = draw_out(ui, gui, layout.mine, hud),
+        Some(Overlay::Out) => clicks.leave = draw_out(ui, layout.mine, hud),
         Some(overlay) => {
             let game_over = matches!(overlay, Overlay::GameOver { .. } | Overlay::Watched(_));
             let leaving_forfeits = !game_over && !session.opponent_disconnected;
-            draw_overlay(ui.draw, &pal, &mut ui.cx.fonts, &overlay, &layout, hud, time);
+            draw_overlay(ui.draw, &mut ui.cx.fonts, &overlay, &layout, hud, time);
             (clicks.leave, clicks.back) = draw_exit_buttons(ui, gui, hud, leaving_forfeits, layout.exit_span());
         }
         None => {}
@@ -432,33 +450,14 @@ pub fn draw_game(ui: &mut aero::ui::Ui<'_>, session: &GameSession, gui: &mut Gui
     clicks
 }
 
-fn draw_watchers(draw: &mut Draw, pal: &Palette, fonts: &mut Fonts, hud: Hud, win_w: f32) {
+/// The spectators' count at the top right, on a paper tag.
+fn draw_watchers(draw: &mut Draw, fonts: &mut Fonts, hud: Hud, win_w: f32) {
     let Hud::Online(role) = hud else { return };
-    let count = role.watchers.to_string();
-    let (cx, cy) = (win_w - 70.0, 34.0);
-    let eye = (cx - 18.0, cy);
-
-    draw.rect(Rect::new(cx - 46.0, cy - 18.0, 92.0, 36.0)).radius(18.0).color(Color::BLACK.with_alpha(0.45));
-    draw.ellipse(Vec2::from(eye), vec2(15.0, 9.0)).color(pal.text);
-    draw.circle(vec2(eye.0, eye.1), 5.5).color(Color::BLACK);
-    draw.circle(vec2(eye.0 + 1.8, eye.1 - 1.8), 1.8).color(pal.text);
-    fonts.write(draw, Face::Display, &count).center(cx + 18.0, cy).size(theme::size::EMPHASIS).color(pal.text);
-}
-
-fn draw_backdrop(draw: &mut Draw, w: f32, h: f32, time: f32) {
-    const STEP: f32 = 72.0;
-    let drift = (time * 9.0) % (STEP * 2.0);
-    let rows = (h / STEP) as i32 + 3;
-    let cols = (w / STEP) as i32 + 3;
-
-    for j in -1..rows {
-        for i in -1..cols {
-            let stagger = if j % 2 == 0 { 0.0 } else { STEP / 2.0 };
-            let x = i as f32 * STEP + stagger + drift / 2.0 - STEP;
-            let y = j as f32 * STEP + drift / 2.0 - STEP;
-            draw.circle(vec2(x, y), 15.0).color(game::PATTERN);
-        }
-    }
+    let tag = Rect::new(win_w - 116.0, 16.0, 92.0, 36.0);
+    draw.rect(moved(tag, Vec2::splat(4.0))).color(paper::INK);
+    draw.rect(tag).color(paper::PAPER);
+    draw.rect(Rect { min: tag.min + 1.0, max: tag.max - 1.0 }).stroke(paper::INK, 2.0);
+    crate::ui::paper::watchers(draw, fonts, (tag.right() - 16.0, tag.center().y), u32::from(role.watchers), 22.0);
 }
 
 fn draw_boards(
@@ -476,16 +475,13 @@ fn draw_boards(
     let mine = match hud {
         _ if session.spectating() => session.name_of(session.large.slot),
         Hud::Solo { watching: true, .. } => session.name_of(session.my_slot),
-        _ => "YOU",
+        _ => "Vous",
     };
-    let color = match theme::team(session.large.team) {
-        Some((_, color)) if !layout.thumbs.is_empty() => color,
-        _ => pal.text,
-    };
-    let header = Header { name: mine, color, nuisance: session.my_nuisance() };
-    let mut stats = vec![("SCORE", me.score.to_string())];
+    // The player in blue and the rival in red, as the first two players of Puyo Puyo Tetris.
+    let header = Header { name: mine, hue: paper::BLUE, nuisance: session.my_nuisance() };
+    let mut stats = Vec::new();
     if let Hud::Solo { records: true, best, .. } = hud {
-        stats.push(("BEST", best.max(me.score).to_string()));
+        stats.push(("Record", best.max(me.score).to_string()));
     }
 
     draw_player(draw, fonts, me, (layout.mine, layout.scale), piece, header, time);
@@ -500,13 +496,10 @@ fn draw_boards(
     let name = session.name_of(rival.player.slot);
     let header = Header {
         name: if name.is_empty() { hud.rival_name() } else { name },
-        color: pal.text_muted,
+        hue: paper::RED,
         nuisance: rival.nuisance(),
     };
-    let column_x = layout.theirs.x() + layout.theirs.w() + SIDE_GAP;
-
     draw_player(draw, fonts, opp_board, (layout.theirs, layout.scale), piece, header, time);
-    draw_stats(draw, pal, fonts, (column_x, layout.top()), &[("SCORE", opp_board.score.to_string())]);
 }
 
 /// The other boards, small, around one's own, with the target choice.
@@ -524,7 +517,7 @@ fn draw_arena(
     let mut named = None;
 
     if let Some(frame) = target.and_then(|i| layout.thumb_frame(i)) {
-        draw.line_with(layout.mine.center(), frame.center(), 4.0, Cap::Butt).color(theme::GOLD.with_alpha(0.55));
+        draw.line_with(layout.mine.center(), frame.center(), 4.0, Cap::Butt).color(paper::BLUE.base.with_alpha(0.55));
     }
 
     for (i, rival) in session.rivals.iter().enumerate() {
@@ -538,21 +531,21 @@ fn draw_arena(
         let attacks_me = !session.spectating() && rival.player.target == Some(session.my_slot) && !rival.out();
         let ring = |draw: &mut Draw, grow: f32, color: Color| {
             draw.rect(Rect::new(frame.x() - grow, frame.y() - grow, frame.w() + 2.0 * grow, frame.h() + 2.0 * grow))
-                .radius(18.0 * scale + grow)
-                .stroke(color, 3.0);
+                .stroke(color, 4.0);
         };
 
         let detail = Detail::at(scale);
         scaled(draw, area, scale, |draw, local| draw_board_in(draw, board, local, (piece, false), time, detail));
+        // One's target in one's own blue; who attacks one pulses in red.
         if Some(i) == target {
-            ring(draw, 3.0, theme::GOLD);
+            ring(draw, 4.0, paper::BLUE.base);
         }
         if attacks_me {
-            ring(draw, 8.0, theme::DANGER.with_alpha(0.4 + 0.6 * pulse));
+            ring(draw, 10.0, paper::RED.base.with_alpha(0.4 + 0.6 * pulse));
         }
         if rival.out() {
-            draw.rect(frame).radius(18.0 * scale).color(theme::SCRIM_DARK);
-            shadowed(draw, fonts, "K.O.", frame.center().into(), theme::size::TITLE * scale.max(0.5), theme::DANGER);
+            draw.rect(frame).color(paper::INK.with_alpha(0.55));
+            shadowed(draw, fonts, "K.O.", frame.center().into(), 48.0 * scale.max(0.5), paper::RED.base);
         }
 
         let label_y = frame.y() - THUMB_LABEL / 2.0 - 2.0;
@@ -563,9 +556,9 @@ fn draw_arena(
         let count_w = if count.is_empty() { 0.0 } else { 40.0 };
         let hovered = pointer.board == Some(rival.player.slot);
         let ink = if rival.out() {
-            pal.text_dim
+            pal.text_muted
         } else if hovered {
-            theme::GOLD
+            paper::BLUE.base
         } else {
             pal.text
         };
@@ -574,9 +567,9 @@ fn draw_arena(
         // Smaller to fit, down to a size still read; past it, the name shows
         // only under the pointer, as a few letters and "…" tell boards apart
         // no better than none.
-        let size = theme::size::LABEL * (room / fonts.width(Face::Display, full, theme::size::LABEL)).min(1.0);
+        let size = theme::size::LABEL * (room / fonts.width(Face::Rounded, full, theme::size::LABEL)).min(1.0);
         if size >= THUMB_NAME_MIN {
-            fonts.write(draw, Face::Display, full).left(name_x, label_y).size(size).color(ink);
+            fonts.write(draw, Face::Rounded, full).left(name_x, label_y).size(size).color(ink);
         } else if hovered {
             named = Some((full, frame));
         }
@@ -586,10 +579,11 @@ fn draw_arena(
         }
         if !count.is_empty() {
             fonts
-                .write(draw, Face::Display, &count)
+                .write(draw, Face::Rounded, &count)
                 .right(frame.x() + frame.w() - 2.0, label_y)
                 .size(theme::size::LABEL)
-                .color(game::nuisance(nuisance));
+                .color(game::nuisance(nuisance))
+                .outlined(paper::INK);
         }
     }
 
@@ -604,65 +598,59 @@ fn draw_arena(
     let rows = layout.strategy_rows();
     let chosen = strategy_index(session.targeting);
 
-    label(draw, pal, fonts, "CIBLE", (rows[0].x(), rows[0].y() - LABEL_H));
+    label(draw, pal, fonts, "Cible", (rows[0].x(), rows[0].y() - LABEL_H));
+    // As the kit's buttons: paper edged in ink, the chosen one in the accent, raised under the pointer.
     for (i, (row, name)) in rows.into_iter().zip(STRATEGIES).enumerate() {
         let on = i == chosen;
-        let hovered = pointer.strategy == Some(i);
-        let fill = if on { theme::GOLD.with_alpha(0.18) } else { game::PANEL };
-        let edge = if on || hovered { theme::GOLD } else { game::FRAME_INNER };
-        let ink = if on { theme::GOLD } else { pal.text };
-
-        draw.rect(row).radius(row.h() / 2.0).color(fill);
-        draw.rect(row).radius(row.h() / 2.0).stroke(edge, 2.0);
-        fonts
-            .write(draw, Face::Display, name)
-            .center(row.x() + row.w() / 2.0, row.y() + row.h() / 2.0)
-            .size(theme::size::EMPHASIS)
-            .color(ink);
+        let lift = if pointer.strategy == Some(i) { 2.0 } else { 0.0 };
+        let row = moved(row, Vec2::splat(-lift));
+        draw.rect(moved(row, Vec2::splat(3.0 + lift))).color(paper::INK);
+        draw.rect(row).color(if on { paper::ACCENT } else { paper::PAPER });
+        draw.rect(Rect { min: row.min + 1.0, max: row.max - 1.0 }).stroke(paper::INK, 2.0);
+        let at = row.center();
+        fonts.write(draw, Face::Rounded, name).center(at.x, at.y).size(22.0).color(paper::INK);
     }
 }
 
 /// A name too long for its small board, whole on a tag over it, centred on `at`.
 fn name_tag(draw: &mut Draw, fonts: &mut Fonts, name: &str, at: Vec2) {
     let size = theme::size::LABEL;
-    let w = fonts.width(Face::Display, name, size) + 20.0;
+    let w = fonts.width(Face::Rounded, name, size) + 20.0;
     let tag = Rect::new(at.x - w / 2.0, at.y - size * 0.8, w, size * 1.6);
-    draw.rect(tag).radius(tag.h() / 2.0).color(game::PANEL);
-    draw.rect(tag).radius(tag.h() / 2.0).stroke(theme::GOLD, 2.0);
-    fonts.write(draw, Face::Display, name).center(at.x, at.y).size(size).color(theme::GOLD);
+    panel(draw, tag);
+    fonts.write(draw, Face::Rounded, name).center(at.x, at.y).size(size).color(paper::INK);
 }
 
 /// One's board once out: the others play on, one may leave.
 /// Returns whether its way out was clicked.
-fn draw_out(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, mine: Rect, hud: Hud) -> bool {
+fn draw_out(ui: &mut aero::ui::Ui<'_>, mine: Rect, hud: Hud) -> bool {
     let frame = framed(mine);
     let (cx, cy) = mine.center().into();
     let label = match hud {
         Hud::Solo { .. } => "Quitter",
-        Hud::Online(_) | Hud::Replay => "Quitter la room",
+        Hud::Online(_) | Hud::Replay => "Quitter le salon",
     };
 
-    ui.draw.rect(frame).radius(18.0).color(theme::SCRIM_DARK);
-    shadowed(ui.draw, &mut ui.cx.fonts, "K.O.", (cx, cy - 40.0), theme::size::HERO, theme::DANGER);
-    // Across one's own board only: the others' boards around it play on.
-    let row = Rect::new(frame.x(), cy + 40.0, frame.w(), EXIT_ROW_H);
-    widgets::menu_bar(ui, gui, row, (label, theme::bar::RED), true)
+    ui.draw.rect(frame).color(paper::INK.with_alpha(0.55));
+    shadowed(ui.draw, &mut ui.cx.fonts, "K.O.", (cx, cy - 40.0), 84.0, paper::RED.base);
+    // Over one's own board only: the others' boards around it play on.
+    let button = Rect::new(frame.x() + 20.0, cy + 40.0, frame.w() - 40.0, 52.0);
+    crate::ui::paper::button(ui, "game-out", button, label, (false, true))
 }
 
 fn framed(area: Rect) -> Rect {
     Rect::new(area.x() - FRAME_PAD, area.y() - FRAME_PAD, area.w() + 2.0 * FRAME_PAD, area.h() + 2.0 * FRAME_PAD)
 }
 
+/// The kit's panel: paper edged in ink, on a solid ink shadow.
 fn panel(draw: &mut Draw, rect: Rect) {
-    draw.rect(Rect::new(rect.x(), rect.y() + 3.0, rect.w(), rect.h()))
-        .radius(10.0)
-        .color(Color::BLACK.with_alpha(0.25));
-    draw.rect(rect).radius(10.0).color(game::PANEL);
-    draw.rect(rect).radius(10.0).stroke(game::FRAME_INNER, 2.0);
+    draw.rect(moved(rect, Vec2::splat(4.0))).color(paper::INK);
+    draw.rect(rect).color(paper::PAPER);
+    draw.rect(Rect { min: rect.min + 1.0, max: rect.max - 1.0 }).stroke(paper::INK, 2.0);
 }
 
 fn label(draw: &mut Draw, pal: &Palette, fonts: &mut Fonts, text: &str, (x, y): (f32, f32)) {
-    fonts.write(draw, Face::Display, text).position(x + 4.0, y).size(theme::size::HEADING).color(pal.text_dim);
+    fonts.write(draw, Face::Rounded, text).position(x + 4.0, y + 4.0).size(26.0).color(pal.text_dim);
 }
 
 fn draw_stats(draw: &mut Draw, pal: &Palette, fonts: &mut Fonts, (x, mut y): (f32, f32), stats: &[(&str, String)]) {
@@ -672,9 +660,9 @@ fn draw_stats(draw: &mut Draw, pal: &Palette, fonts: &mut Fonts, (x, mut y): (f3
         label(draw, pal, fonts, name, (x, y));
         panel(draw, rect);
         fonts
-            .write(draw, Face::Display, value)
+            .write(draw, Face::Rounded, value)
             .right(rect.x() + rect.w() - 14.0, rect.y() + rect.h() / 2.0)
-            .size(VALUE_SIZE)
+            .size(32.0)
             .color(pal.text);
 
         y = rect.y() + rect.h() + STAT_GAP;
@@ -684,7 +672,7 @@ fn draw_stats(draw: &mut Draw, pal: &Palette, fonts: &mut Fonts, (x, mut y): (f3
 #[derive(Clone, Copy)]
 struct Header<'a> {
     name: &'a str,
-    color: Color,
+    hue: paper::Hue,
     nuisance: u32,
 }
 
@@ -716,36 +704,47 @@ fn scaled(draw: &mut Draw, screen: Rect, scale: f32, f: impl FnOnce(&mut Draw, R
     draw.pop_transform();
 }
 
-/// Nuisance that has landed falls on the next lock, so the tray blinks.
+/// Draws the nuisance tray over the board, then under it the score and the name on a slanted bar, as Puyo Puyo
+/// Tetris. Nuisance that has landed falls on the next lock, so the tray blinks.
 fn draw_header(draw: &mut Draw, fonts: &mut Fonts, header: Header, board: &Board, area: Rect, time: f32) {
-    let Header { name, color, nuisance } = header;
+    let Header { name, hue, nuisance } = header;
     let frame = framed(area);
     let tray = Rect::new(frame.x(), area.y() - config::CELL_SIZE - TRAY_H - 6.0, frame.w(), TRAY_H);
-    let name = fonts.fit(Face::Display, name, theme::size::HEADING, frame.w() - 8.0);
     let icons = Nuisance::tray(nuisance, board.width());
     let cy = tray.y() + tray.h() / 2.0;
     let tint = game::nuisance(nuisance);
     let flash = if board.pending_garbage > 0 { 0.55 * (0.5 + 0.5 * (time * 12.0).sin()) } else { 0.0 };
 
-    fonts
-        .write(draw, Face::Display, &name)
-        .position(frame.x() + 4.0, tray.y() - 40.0)
-        .size(theme::size::HEADING)
-        .color(color);
-    draw.rect(tray).radius(tray.h() / 2.0).color(game::PANEL);
-    draw.rect(tray).radius(tray.h() / 2.0).stroke(game::FRAME_INNER, 2.0);
+    panel(draw, tray);
     for (i, icon) in icons.into_iter().enumerate() {
         let cx = area.x() + (i as f32 + 0.5) * config::CELL_SIZE;
-        sprites::nuisance_icon(draw, icon, (cx, cy), 12.0, game::PANEL, tint, flash);
+        sprites::nuisance_icon(draw, icon, (cx, cy), 12.0, paper::PAPER, tint, flash);
     }
     if nuisance > 0 {
+        let at = vec2(tray.right() - 6.0, tray.y() - 18.0);
         fonts
-            .write(draw, Face::Display, &nuisance.to_string())
-            .position(frame.x() + frame.w() - 4.0, tray.y() - 40.0)
-            .size(theme::size::HEADING)
-            .h_align_right()
-            .color(tint);
+            .write(draw, Face::Rounded, &nuisance.to_string())
+            .right(at.x, at.y)
+            .size(26.0)
+            .color(tint)
+            .outlined(paper::INK);
     }
+
+    let score = Rect::new(frame.x(), frame.bottom() + 14.0, frame.w(), SCORE_H);
+    let digits = format!("{:08}", board.score);
+    let middle = score.center().y;
+    fonts.write(draw, Face::Rounded, &digits).right(score.right() - 4.0, middle).size(40.0).color(paper::INK);
+
+    let bar = Rect::new(frame.x() + 8.0, score.bottom() + 4.0, frame.w() - 16.0, NAME_BAR_H);
+    draw.push_transform(about(bar.center(), skew_x((-18f32).to_radians())));
+    draw.rect(moved(bar, Vec2::splat(5.0))).color(paper::INK);
+    draw.rect(bar).color(hue.base);
+    halftone_alpha(draw, &bar.corners(), bar.min, 0.3);
+    draw.rect(Rect { min: bar.min + 1.5, max: bar.max - 1.5 }).stroke(paper::INK, 3.0);
+    draw.pop_transform();
+    let name = fonts.fit(Face::Rounded, name, 28.0, bar.w() - 24.0);
+    let at = bar.center();
+    fonts.write(draw, Face::Rounded, &name).center(at.x, at.y).size(28.0).color(Color::WHITE).outlined(hue.shade);
 }
 
 fn draw_sidebar(
@@ -769,16 +768,53 @@ fn draw_sidebar(
             sprites::single(draw, &p);
         }
     };
-    let mut stats = vec![("LEVEL", me.level().to_string())];
-    if let Some(series) = hud.series() {
-        stats.push(("ROUNDS", format!("{} - {}", series.wins[0], series.wins[1])));
-    }
+    let stats = [("Niveau", me.level().to_string())];
 
-    label(draw, pal, fonts, "NEXT", (x, top));
-    panel(draw, next);
+    label(draw, pal, fonts, "Suivant", (x, top));
+    holder(draw, next, paper::BLUE);
     pair(draw, (next.x() + next.w() * 0.32, first_y), me.next_types, 1.0, 1);
     pair(draw, (next.x() + next.w() * 0.72, first_y + 30.0), me.next_next_types, 0.75, 2);
     draw_stats(draw, pal, fonts, (x, next.y() + next.h() + STAT_GAP), &stats);
+    if let Some(series) = hud.series() {
+        let y = next.bottom() + STAT_GAP + LABEL_H + PANEL_H + STAT_GAP + 8.0;
+        draw_wins(draw, fonts, Rect::new(x, y, COLUMN_W, 96.0), series.wins);
+    }
+}
+
+/// The rounds won in a series, as Puyo Puyo Tetris's plate: a star per round to win on each side, filled in the
+/// player's color for each one won.
+fn draw_wins(draw: &mut Draw, fonts: &mut Fonts, rect: Rect, wins: [u8; 2]) {
+    // The icons' size draws a star about 17 wide; 22 apart, three fit on each side.
+    const STAR: f32 = 40.0;
+    const STEP: f32 = 22.0;
+    let to_win = usize::from(config::RANKED_WINS);
+    panel(draw, rect);
+    let band = Rect::new(rect.x(), rect.y(), rect.w(), 34.0);
+    draw.rect(Rect { min: band.min + 3.0, max: band.max - vec2(3.0, 0.0) }).color(paper::ACCENT);
+    let at = band.center();
+    fonts.write(draw, Face::Rounded, "Manches").center(at.x, at.y + 1.0).size(22.0).color(paper::INK);
+    let middle = rect.y() + 34.0 + (rect.h() - 34.0) / 2.0;
+    draw.rect(Rect::new(at.x - 1.0, middle - 16.0, 2.0, 32.0)).color(paper::CANVAS_LINE);
+    // Each side fills from the middle out.
+    for (side, (won, hue)) in [(-1.0, (wins[0], paper::BLUE)), (1.0, (wins[1], paper::RED))] {
+        for k in 0..to_win {
+            let center = vec2(at.x + side * (12.0 + (k as f32 + 0.5) * STEP), middle);
+            let (icon, color) =
+                if k < usize::from(won) { (Icon::Star, hue.base) } else { (Icon::StarOutline, paper::INK_3) };
+            crate::ui::paper::icon(draw, icon, center, STAR, color);
+        }
+    }
+}
+
+/// The holder of the next pieces: slanted, in `hue` with a halftone, around an ink window.
+fn holder(draw: &mut Draw, rect: Rect, hue: paper::Hue) {
+    draw.push_transform(about(rect.center(), skew_x((-10f32).to_radians())));
+    draw.rect(moved(rect, Vec2::splat(5.0))).color(paper::INK);
+    draw.rect(rect).color(hue.base);
+    halftone_alpha(draw, &rect.corners(), rect.min, 0.3);
+    draw.rect(Rect { min: rect.min + 1.5, max: rect.max - 1.5 }).stroke(paper::INK, 3.0);
+    draw.rect(Rect { min: rect.min + 10.0, max: rect.max - 10.0 }).color(paper::INK);
+    draw.pop_transform();
 }
 
 fn draw_lock_meter(draw: &mut Draw, me: &Board, area: Rect) {
@@ -796,100 +832,105 @@ fn draw_lock_meter(draw: &mut Draw, me: &Board, area: Rect) {
     draw.rect(Rect::new(area.x(), area.y() + area.h() + 3.0, area.w() * ratio, 4.0)).radius(2.0).color(color);
 }
 
+/// Writes a word of the game, as Puyo Puyo Tetris's: rounded, filled with `color`, outlined in ink.
 fn shadowed(draw: &mut Draw, fonts: &mut Fonts, text: &str, (x, y): (f32, f32), size: f32, color: Color) {
-    let shadow = game::TEXT_SHADOW.with_alpha(game::TEXT_SHADOW.a * color.a);
-
-    for (dx, dy) in [(0.0, 4.0), (-2.0, 2.0), (2.0, 2.0)] {
-        fonts.write(draw, Face::Display, text).center(x + dx, y + dy).size(size).color(shadow);
-    }
-    fonts.write(draw, Face::Display, text).center(x, y).size(size).color(color);
+    let ink = paper::INK.with_alpha(color.a);
+    fonts.write(draw, Face::Rounded, text).center(x, y).size(size).color(color).outlined(ink);
 }
 
-fn draw_overlay(
-    draw: &mut Draw,
-    pal: &Palette,
-    fonts: &mut Fonts,
-    overlay: &Overlay,
-    layout: &GameLayout,
-    hud: Hud,
-    elapsed: f32,
-) {
+fn draw_overlay(draw: &mut Draw, fonts: &mut Fonts, overlay: &Overlay, layout: &GameLayout, hud: Hud, elapsed: f32) {
     let (cx, cy) = (layout.win_w / 2.0, layout.win_h / 2.0);
-    let centered = |draw: &mut Draw, fonts: &mut Fonts, text: &str, y: f32, size: f32, color: Color| {
-        fonts.write(draw, Face::Display, text).center(cx, y).size(size).color(color);
+    let line = |draw: &mut Draw, fonts: &mut Fonts, text: &str, y: f32| {
+        fonts.write(draw, Face::Rounded, text).center(cx, y).size(30.0).color(Color::WHITE).outlined(paper::INK);
     };
     let scrim = match overlay {
-        Overlay::GameOver { .. } | Overlay::Watched(_) => theme::SCRIM_DARK,
-        Overlay::OpponentGone => game::DISCONNECT_SCRIM,
-        Overlay::Paused | Overlay::QuitMenu | Overlay::Out => theme::SCRIM_LIGHT,
+        Overlay::GameOver { .. } | Overlay::Watched(_) => paper::INK.with_alpha(0.55),
+        Overlay::OpponentGone => paper::RED.shade.with_alpha(0.55),
+        Overlay::Paused | Overlay::QuitMenu | Overlay::Out => paper::INK.with_alpha(0.4),
     };
+    let (win, loss, even) = (paper::ACCENT, paper::RED.base, Color::WHITE);
 
     draw.rect(Rect::new(0.0, 0.0, layout.win_w, layout.win_h)).color(scrim);
 
     if let (Overlay::GameOver { i_lost, draw: tie }, Some(series)) = (overlay, hud.series()) {
         let (title, color) = match series.over {
-            Some((Some(true), _)) => ("VICTORY", theme::GOLD),
-            Some((Some(false), _)) => ("DEFEAT", theme::DANGER),
-            Some((None, _)) => ("SERIES CANCELLED", pal.text),
-            None if *tie => ("DRAW", pal.text),
-            None if *i_lost => ("ROUND LOST", theme::DANGER),
-            None => ("ROUND WON", theme::GOLD),
+            Some((Some(true), _)) => ("Victoire !", win),
+            Some((Some(false), _)) => ("Défaite…", loss),
+            Some((None, _)) => ("Série annulée", even),
+            None if *tie => ("Égalité", even),
+            None if *i_lost => ("Manche perdue", loss),
+            None => ("Manche gagnée", win),
         };
-        let score = format!("{} - {}", series.wins[0], series.wins[1]);
+        let score = format!("{} – {}", series.wins[0], series.wins[1]);
         let forfeited = series.wins.iter().all(|&w| w < config::RANKED_WINS);
         let info = match series.over {
-            Some((Some(true), elo)) if forfeited => format!("Opponent forfeited, ELO {elo:+}"),
+            Some((Some(true), elo)) if forfeited => format!("L'adversaire abandonne. ELO {elo:+}"),
             Some((Some(_), elo)) => format!("ELO {elo:+}"),
-            Some((None, _)) => "Server restarting, no ELO change".to_string(),
-            None => "Next round...".to_string(),
+            Some((None, _)) => "Le serveur redémarre: ELO inchangé.".to_string(),
+            None => "Manche suivante…".to_string(),
         };
 
-        centered(draw, fonts, title, cy - 50.0, theme::size::HERO, color);
-        centered(draw, fonts, &score, cy + 5.0, theme::size::TITLE, pal.text);
-        centered(draw, fonts, &info, cy + 50.0, theme::size::HEADING, pal.text_dim);
+        shadowed(draw, fonts, title, (cx, cy - 60.0), 84.0, color);
+        shadowed(draw, fonts, &score, (cx, cy + 10.0), 52.0, Color::WHITE);
+        line(draw, fonts, &info, cy + 60.0);
         return;
     }
 
     match overlay {
         Overlay::Watched(winner) => {
-            let title = winner.clone().unwrap_or_else(|| "DRAW".to_owned());
-            let title = fonts.fit(Face::Display, &title, theme::size::HERO, layout.win_w - 80.0);
-            centered(draw, fonts, &title, cy - 20.0, theme::size::HERO, theme::GOLD);
+            let title = winner.clone().unwrap_or_else(|| "Égalité".to_owned());
+            let title = fonts.fit(Face::Rounded, &title, 72.0, layout.win_w - 80.0);
+            shadowed(draw, fonts, &title, (cx, cy - 20.0), 72.0, win);
         }
         Overlay::GameOver { i_lost, draw: tie } => {
+            // In a duel each board says how it went, as in Puyo Puyo Tetris; the middle keeps the way on.
+            if layout.duel && !*tie && !matches!(hud, Hud::Solo { new_best: true, .. }) {
+                let (mine, theirs) = if *i_lost {
+                    (("Perdu…", loss), ("Gagné !", win))
+                } else {
+                    (("Gagné !", win), ("Perdu…", loss))
+                };
+                for (board, (word, color)) in [(layout.mine, mine), (layout.theirs, theirs)] {
+                    let at = board.center() - vec2(0.0, board.h() * 0.15);
+                    let size = 72.0 * (board.w() / 260.0).min(1.0);
+                    shadowed(draw, fonts, word, at.into(), size, color);
+                }
+                if !matches!(hud, Hud::Online(Role { can_restart: false, .. })) {
+                    line(draw, fonts, "R: rejouer", cy + 50.0);
+                }
+                return;
+            }
             let (title, color) = if matches!(hud, Hud::Solo { new_best: true, .. }) {
-                ("NEW RECORD !", theme::GOLD)
+                ("Nouveau record !", win)
             } else if *tie {
-                ("DRAW", pal.text)
+                ("Égalité", even)
             } else if *i_lost {
-                ("GAME OVER", theme::DANGER)
+                ("Perdu…", loss)
             } else {
-                ("YOU WIN !", theme::GOLD)
+                ("Gagné !", win)
             };
 
-            centered(draw, fonts, title, cy - 20.0, theme::size::HERO, color);
+            shadowed(draw, fonts, title, (cx, cy - 20.0), 96.0, color);
             if !matches!(hud, Hud::Online(Role { can_restart: false, .. })) {
-                centered(draw, fonts, "Press R to Restart", cy + 50.0, theme::size::HEADING, pal.text);
+                line(draw, fonts, "R: rejouer", cy + 50.0);
             }
         }
         Overlay::QuitMenu => {
-            centered(draw, fonts, "FORFEIT ?", cy - 40.0, theme::size::HERO, pal.text);
-            centered(draw, fonts, "Press ESC to resume", cy + 30.0, theme::size::HEADING, pal.text_dim);
+            shadowed(draw, fonts, "Abandonner ?", (cx, cy - 40.0), 84.0, Color::WHITE);
+            line(draw, fonts, "Échap: reprendre", cy + 30.0);
         }
         Overlay::Out => {}
-        Overlay::OpponentGone => {
-            centered(draw, fonts, "OPPONENT DISCONNECTED", cy - 20.0, theme::size::TITLE, theme::DANGER)
-        }
+        Overlay::OpponentGone => shadowed(draw, fonts, "Adversaire déconnecté", (cx, cy - 20.0), 56.0, loss),
         Overlay::Paused => {
-            let blink = 0.2 + (elapsed * 2.0).sin().abs() * 0.8;
+            let blink = 0.4 + (elapsed * 2.0).sin().abs() * 0.6;
             let can_resume = match hud {
                 Hud::Online(role) => role.can_pause,
                 Hud::Solo { .. } | Hud::Replay => true,
             };
-            let hint = if can_resume { "Press ESC to continue" } else { "Seul l'hôte peut reprendre" };
+            let hint = if can_resume { "Échap: reprendre" } else { "Seul l'hôte peut reprendre." };
 
-            centered(draw, fonts, "PAUSED", cy - 40.0, theme::size::HERO, pal.text.with_alpha(blink));
-            centered(draw, fonts, hint, cy + 30.0, theme::size::HEADING, pal.text.with_alpha(blink));
+            shadowed(draw, fonts, "Pause", (cx, cy - 40.0), 96.0, Color::WHITE.with_alpha(blink));
+            line(draw, fonts, hint, cy + 30.0);
         }
     }
 }
@@ -933,20 +974,15 @@ fn draw_debug(draw: &mut Draw, fonts: &mut Fonts, session: &GameSession, win_h: 
     }
 }
 
-/// The bars out of a game, across `(left, width)`.
-fn exit_rows(view: View, with_back: bool, (left, width): (f32, f32)) -> (Rect, Rect) {
-    let top = view.h / 2.0 + 90.0;
-    let first = Rect::new(left, top, width, EXIT_ROW_H);
-    let second = Rect::new(left, top + EXIT_ROW_H, width, EXIT_ROW_H);
-
-    if with_back {
-        (second, first)
-    } else {
-        (first, second)
-    }
+/// The buttons out of a game, under its middle: the main one first.
+fn exit_rows(view: View, (left, width): (f32, f32)) -> (Rect, Rect) {
+    let (w, h) = (320.0, 56.0);
+    let x = left + (width - w) / 2.0;
+    let top = view.h / 2.0 + 100.0;
+    (Rect::new(x, top, w, h), Rect::new(x, top + h + 18.0, w, h))
 }
 
-/// Returns whether the way out, then the other bar, were clicked.
+/// Returns whether the way out, then the other button, were clicked.
 fn draw_exit_buttons(
     ui: &mut aero::ui::Ui<'_>,
     gui: &mut Gui,
@@ -961,13 +997,14 @@ fn draw_exit_buttons(
         }
         Hud::Solo { .. } => ("Quitter", "Recommencer", true),
         Hud::Replay => ("Quitter", "Revoir", true),
-        Hud::Online(role) if forfeits => ("Abandonner (défaite)", "Lobby (défaite)", role.is_host),
-        Hud::Online(role) => ("Quitter la room", "Retour au lobby", role.is_host),
+        Hud::Online(role) if forfeits => ("Abandonner (défaite)", "Salon (défaite)", role.is_host),
+        Hud::Online(role) => ("Quitter le salon", "Retour au salon", role.is_host),
     };
-    let (leave_row, back_row) = exit_rows(gui.stage.view(), has_back, span);
-
-    let left = widgets::menu_bar(ui, gui, leave_row, (leave, theme::bar::RED), true);
-    let went_back = has_back && widgets::menu_bar(ui, gui, back_row, (back, theme::bar::YELLOW), true);
+    let (first, second) = exit_rows(gui.stage.view(), span);
+    // The way on is the main button, as Puyo Puyo Tetris's « Continue »; without one, the way out is.
+    let went_back = has_back && crate::ui::paper::button(ui, "game-back", first, back, (true, true));
+    let leave_row = if has_back { second } else { first };
+    let left = crate::ui::paper::button(ui, "game-leave", leave_row, leave, (!has_back, true));
     (left, went_back)
 }
 
@@ -992,17 +1029,13 @@ fn blink(time: f32, r: usize, c: usize) -> Mood {
 
 fn draw_well(draw: &mut Draw, area: Rect, board: &Board, danger: bool, time: f32, detail: Detail) {
     let frame = framed(area);
-    let edge =
-        if danger { theme::mix(game::FRAME, theme::DANGER, 0.5 + 0.5 * (time * 6.0).sin()) } else { game::FRAME };
-
-    draw.rect(Rect::new(frame.x(), frame.y() + 5.0, frame.w(), frame.h()))
-        .radius(18.0)
-        .color(Color::BLACK.with_alpha(0.35));
-    draw.rect(frame).radius(18.0).color(edge);
-    draw.rect(Rect::new(frame.x() + 4.0, frame.y() + 4.0, frame.w() - 8.0, frame.h() - 8.0))
-        .radius(14.0)
-        .color(game::FRAME_INNER);
-    draw.rect(Rect::new(area.x() - 2.0, area.y() - 2.0, area.w() + 4.0, area.h() + 4.0)).radius(10.0).color(game::WELL);
+    // A paper rim edged in ink, on a solid ink shadow; it flashes red when the top fills.
+    let rim =
+        if danger { theme::mix(paper::PAPER, paper::RED.base, 0.5 + 0.5 * (time * 6.0).sin()) } else { paper::PAPER };
+    draw.rect(moved(frame, vec2(6.0, 8.0))).color(paper::INK);
+    draw.rect(frame).color(paper::INK);
+    draw.rect(Rect { min: frame.min + 3.0, max: frame.max - 3.0 }).color(rim);
+    draw.rect(Rect { min: area.min - 2.0, max: area.max + 2.0 }).color(paper::INK);
 
     let cell = config::CELL_SIZE;
     let cols = board.width();
@@ -1258,46 +1291,35 @@ fn pop_look(puyo: &mut Puyo, frame: u32) {
     }
 }
 
-/// The help's demonstration: one board in a frame, its piece turning smoothly,
-/// with the chain counter over it.
-pub fn draw_demo(draw: &mut Draw, fonts: &mut Fonts, demo: &crate::demo::Demo, area: Rect, time: f32) {
-    let (Some(rival), Some(names)) = (&demo.rival, demo.players()) else {
-        let piece = Piece { offset: (fall_step(&demo.board), 0.0), satellite: demo.turn.satellite() };
-        draw_board(draw, &demo.board, area, piece, false, time);
-        draw_chain_anim(draw, fonts, demo.chain, area);
-        return;
-    };
-    let (boards, scale) = demo_boards(demo, area);
-    let y = boards.y();
-    let players = [(&demo.board, &demo.turn, demo.chain), (&rival.board, &rival.turn, rival.chain)];
+/// Draws the help's demonstration fitted in `area`: one board, or the two of a match under their names, each piece
+/// turning smoothly under its chain counter. Returns where it is drawn.
+pub fn draw_demo(draw: &mut Draw, fonts: &mut Fonts, demo: &crate::demo::Demo, area: Rect, time: f32) -> Rect {
+    // Room around a well for its rim and the rim's shadow.
+    let pad = FRAME_PAD + 8.0;
+    let names = demo.players();
+    let rival = demo.rival.as_ref().map(|r| (&r.board, &r.turn, r.chain));
+    let players: Vec<_> = std::iter::once((&demo.board, &demo.turn, demo.chain)).chain(rival).collect();
+    let count = players.len() as f32;
+    let name_h = if names.is_some() { 40.0 } else { 0.0 };
+    let step = BOARD_W + 2.0 * pad + DUEL_GAP;
+    let natural = vec2(count * step - DUEL_GAP, BOARD_H + 2.0 * pad + name_h);
+    let scale = (area.w() / natural.x).min(area.h() / natural.y);
+    let size = natural * scale;
+    let screen = Rect::new(area.center().x - size.x / 2.0, area.center().y - size.y / 2.0, size.x, size.y);
 
-    for (i, ((board, turn, chain), name)) in players.into_iter().zip(names).enumerate() {
-        let x = area.x() + i as f32 * (BOARD_W * scale + DUEL_GAP);
-        let piece = Piece { offset: (fall_step(board), 0.0), satellite: turn.satellite() };
-        let screen = Rect::new(x, y, BOARD_W * scale, BOARD_H * scale);
-
-        fonts
-            .write(draw, Face::Display, name)
-            .center(x + BOARD_W * scale / 2.0, y - 20.0)
-            .size(theme::size::LABEL)
-            .color(Color::WHITE);
-        scaled(draw, screen, scale, |draw, local| {
-            draw_board(draw, board, local, piece, false, time);
-            draw_chain_anim(draw, fonts, chain, local);
-        });
-    }
-}
-
-/// Where the demo's boards are drawn in `area`, and at what scale: one at
-/// its size, or two side by side, shrunk to fit and centred.
-pub fn demo_boards(demo: &crate::demo::Demo, area: Rect) -> (Rect, f32) {
-    if demo.rival.is_none() {
-        return (area, 1.0);
-    }
-
-    let scale = (area.w() - DUEL_GAP) / (2.0 * BOARD_W);
-    let h = BOARD_H * scale;
-    (Rect::new(area.x(), area.y() + (area.h() - h) / 2.0, area.w(), h), scale)
+    scaled(draw, screen, scale, |draw, local| {
+        for (i, (board, turn, chain)) in players.into_iter().enumerate() {
+            let well = Rect::new(local.x() + pad + i as f32 * step, local.y() + name_h + pad, BOARD_W, BOARD_H);
+            if let Some(names) = names {
+                let x = well.center().x;
+                fonts.write(draw, Face::Rounded, names[i]).center(x, local.y() + 14.0).size(28.0).color(paper::INK);
+            }
+            let piece = Piece { offset: (fall_step(board), 0.0), satellite: turn.satellite() };
+            draw_board(draw, board, well, piece, false, time);
+            draw_chain_anim(draw, fonts, chain, well);
+        }
+    });
+    screen
 }
 
 fn draw_chain_anim(draw: &mut Draw, fonts: &mut Fonts, chain_display: Option<(u32, f32)>, board: Rect) {
@@ -1311,5 +1333,6 @@ fn draw_chain_anim(draw: &mut Draw, fonts: &mut Fonts, chain_display: Option<(u3
     let cx = board.x() + board.w() / 2.0;
     let cy = board.y() + board.h() * 0.32 - (2.0 - t).max(0.0) * 14.0;
 
-    shadowed(draw, fonts, &format!("{count} CHAIN!"), (cx, cy), size, game::chain(count).with_alpha(alpha));
+    let text = if count > 1 { format!("{count} chaînes !") } else { format!("{count} chaîne !") };
+    shadowed(draw, fonts, &text, (cx, cy), size, game::chain(count).with_alpha(alpha));
 }

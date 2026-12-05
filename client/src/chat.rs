@@ -1,6 +1,5 @@
 use std::collections::VecDeque;
 
-use aero::geom::Color;
 use aero::ui::Sense;
 use shared::MAX_CHAT_CHARS;
 
@@ -55,20 +54,14 @@ impl Chat {
     }
 
     /// The field; returns the message Enter sends.
-    fn show_field(
-        &mut self,
-        ui: &mut aero::ui::Ui<'_>,
-        gui: &mut Gui,
-        area: Rect,
-        placeholder: &str,
-    ) -> Option<String> {
+    fn show_field(&mut self, ui: &mut aero::ui::Ui<'_>, area: Rect, placeholder: &str) -> Option<String> {
         match self.focus.take() {
             Some(true) => widgets::focus_field(ui, FIELD),
             Some(false) if ui.is_focused(ui.id(FIELD)) => ui.blur(),
             _ => {}
         }
         let field = widgets::field().label("Message").placeholder(placeholder).max_chars(MAX_CHAT_CHARS);
-        if !widgets::text_field(ui, gui, FIELD, input_rect(area), field, &mut self.input).submitted {
+        if !crate::ui::paper::field(ui, FIELD, input_rect(area), field, &mut self.input).submitted {
             return None;
         }
         let text = self.input.trim().to_owned();
@@ -113,11 +106,35 @@ impl Chat {
         }
     }
 
-    /// The lobby's chat: a card with the conversation and its field. Returns the message to send.
-    pub fn show_card(&mut self, ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, area: Rect) -> Option<String> {
-        crate::ui::card(ui.draw, &gui.stage.palette(), area);
-        self.draw_lines(ui, &gui.stage.palette(), area, false);
-        self.show_field(ui, gui, area, "Écrire un message...")
+    /// The lobby's chat in the new look, in `area` of the kit's units: the conversation above the field, the
+    /// messages of spectators in a lighter ink. Returns the message to send.
+    pub fn show_paper(&mut self, ui: &mut aero::ui::Ui<'_>, area: Rect) -> Option<String> {
+        const SIZE: f32 = 18.0;
+        let field_rect = area.bottom_strip(INPUT_H);
+        let mut y = field_rect.y() - 8.0 - LINE_H / 2.0;
+        'lines: for line in self.lines.iter().rev() {
+            let color = if line.spectator { theme::paper::INK_3 } else { theme::paper::INK };
+            let rows = ui.cx.fonts.wrap(Face::Text, &line.text, SIZE, area.w());
+            for row in rows.iter().rev() {
+                if y - LINE_H / 2.0 < area.y() {
+                    break 'lines;
+                }
+                ui.cx.fonts.write(ui.draw, Face::Text, row).left(area.x(), y).size(SIZE).color(color);
+                y -= LINE_H;
+            }
+        }
+        match self.focus.take() {
+            Some(true) => widgets::focus_field(ui, FIELD),
+            Some(false) if ui.is_focused(ui.id(FIELD)) => ui.blur(),
+            _ => {}
+        }
+        let field = widgets::field().label("Message").placeholder("Écrire un message…").max_chars(MAX_CHAT_CHARS);
+        if !crate::ui::paper::field(ui, FIELD, field_rect, field, &mut self.input).submitted {
+            return None;
+        }
+        let text = self.input.trim().to_owned();
+        self.input.clear();
+        (!text.is_empty()).then_some(text)
     }
 
     /// The in-game chat: recent messages that fade, and the field once open; a click on it opens it. Returns the
@@ -129,7 +146,9 @@ impl Chat {
         area: Rect,
         hint: Option<&str>,
     ) -> Option<String> {
-        let pal = gui.stage.palette();
+        // The game is on paper: its chat is in ink.
+        let mut pal = gui.stage.palette();
+        (pal.text, pal.text_dim, pal.text_muted) = (theme::paper::INK, theme::paper::INK_2, theme::paper::INK_3);
         if !self.open {
             if ui.is_focused(ui.id(FIELD)) {
                 ui.blur();
@@ -149,7 +168,7 @@ impl Chat {
             }
             return None;
         }
-        ui.draw.rect(area).radius(theme::RADIUS).color(Color::BLACK.with_alpha(0.55));
+        crate::ui::paper::panel(ui.draw, area);
         // In a narrow chat, as among the small boards of a big room, the keys go above the field, on lines of
         // their own: in it, they would be cut off.
         let fits = widgets::fits_field(&mut ui.cx.fonts, input_rect(area), KEYS);
@@ -170,7 +189,7 @@ impl Chat {
                 .size(theme::size::SMALL)
                 .color(pal.text_dim);
         }
-        let said = self.show_field(ui, gui, area, if fits { KEYS } else { "Message..." });
+        let said = self.show_field(ui, area, if fits { KEYS } else { "Message…" });
         if said.is_some() {
             self.open = false;
             ui.blur();

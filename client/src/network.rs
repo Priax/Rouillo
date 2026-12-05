@@ -19,7 +19,7 @@ pub fn keep_linked(net: &mut Network, signed_in: bool, screen: &Screen) {
     if !signed_in && !screen.needs_connection() && !net.conn.is_offline() {
         net.conn.disconnect();
     }
-    let on = matches!(screen, Screen::RoomBrowser);
+    let on = matches!(screen, Screen::RoomBrowser | Screen::JoinById);
     if net.conn.is_live() && net.rooms_listed != on {
         net.conn.send(&ClientMessage::ListRooms { on });
         net.rooms_listed = on;
@@ -70,6 +70,10 @@ fn on_opened(state: &mut State, nav: &Nav, recovered: bool) {
     state.net.maintenance = false;
     if let Some(id) = state.net.pending_join.take() {
         state.net.conn.send(&ClientMessage::JoinRoom { id });
+    }
+    if std::mem::take(&mut state.net.pending_create) {
+        let name = state.auth.as_ref().map_or_else(|| "Salon".to_owned(), |a| format!("Salon de {}", a.username));
+        state.net.conn.send(&ClientMessage::CreateRoom { name });
     }
     if std::mem::take(&mut state.net.pending_puyo99) {
         state.net.conn.send(&ClientMessage::JoinPuyo99);

@@ -1,13 +1,20 @@
+use aero::ui::Ui;
 use shared::api::{Account, AccountPatch, Profile};
 
 use crate::http::{self, Json};
 use crate::picker::{self, Picked};
 use crate::state::{ProfileData, State};
-use crate::theme;
+use crate::theme::paper;
 use crate::tick::Tick;
-use crate::ui::{widgets, Face, Gui, Rect, Status, Typeset, FILL};
+use crate::ui::paper::{self as sheet_paper, modal_frame, panel_button, Sheet};
+use crate::ui::{widgets, Face, Rect, Status, Typeset};
 
-const BIO_LINES: usize = 6;
+const BIO_LINES: usize = 4;
+/// The modal, in the kit's units, and what it holds.
+const MODAL: Rect = Rect::new(120.0, 40.0, 720.0, 450.0);
+const PAD: f32 = 24.0;
+const PICTURES_Y: f32 = 366.0;
+const BUTTONS_Y: f32 = 422.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum EditField {
@@ -40,12 +47,12 @@ impl EditField {
         }
     }
 
-    fn rect(self, cx: f32) -> Rect {
-        let bio = Rect::centered_on(cx, 215.0, 600.0, widgets::area_height(BIO_LINES));
+    fn rect(self) -> Rect {
+        let bio = Rect::new(MODAL.x() + PAD, MODAL.y() + 96.0, MODAL.w() - 2.0 * PAD, 24.0 + BIO_LINES as f32 * 26.0);
 
         match self {
             Self::Bio => bio,
-            Self::Music => Rect::new(bio.x(), bio.y() + bio.h() + 44.0, bio.w(), 46.0),
+            Self::Music => Rect::new(bio.x(), bio.bottom() + 38.0, bio.w(), 46.0),
         }
     }
 }
@@ -115,21 +122,6 @@ impl EditForm {
     }
 }
 
-fn buttons(cx: f32) -> (Rect, Rect) {
-    let music = EditField::Music.rect(cx);
-    let y = music.y() + music.h() + 39.0;
-    let [save, back] = Rect::centered_on(cx, y, 440.0, 54.0).columns(40.0, [FILL, FILL]);
-
-    (save, back)
-}
-
-fn picture_buttons(cx: f32) -> [(Picture, bool, Rect); 4] {
-    let y = buttons(cx).0.y() + 54.0 + 50.0;
-    let [a, b, c, d] = Rect::centered_on(cx, y, 630.0, 46.0).columns(10.0, [FILL; 4]);
-
-    [(Picture::Avatar, true, a), (Picture::Avatar, false, b), (Picture::Banner, true, c), (Picture::Banner, false, d)]
-}
-
 fn picture_url(info: &Profile, picture: Picture) -> Option<&str> {
     match picture {
         Picture::Avatar => info.avatar_url.as_deref(),
@@ -146,7 +138,7 @@ fn poll_pictures(state: &mut State, p: &mut ProfileData) {
             Some(Picked::File(bytes)) => {
                 let slot = http::put_bytes(http::api_url(picture.path()), bytes, token);
                 form.uploading = Some(slot.json());
-                form.status = Status::info("Envoi de l'image...");
+                form.status = Status::info("Envoi de l'image…");
                 form.picking = None;
             }
             Some(Picked::Failed(msg)) => {
@@ -208,71 +200,69 @@ pub fn update(tick: &Tick, profile: &mut ProfileData) {
     }
 }
 
-pub fn show(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, token: Option<String>, profile: &mut ProfileData) {
-    let pal = gui.stage.palette();
-    let cx = gui.stage.view().w / 2.0;
-    let (save_btn, cancel_btn) = buttons(cx);
+/// Shows the form in the kit's modal over `sheet`: the fields, the pictures, and the buttons to save or cancel.
+pub fn show(ui: &mut Ui<'_>, sheet: &Sheet, token: Option<String>, profile: &mut ProfileData) {
     let info = &profile.core.info;
     let Some(form) = profile.edit.as_mut() else { return };
     let saving = form.pending.is_some();
     let busy = form.uploading.is_some();
 
+    let mut closed = modal_frame(ui, sheet, MODAL, "Modifier le profil");
     if !ui.cx.wants_keyboard() {
         widgets::focus_field(ui, form.focused);
     }
     let mut submitted = false;
     for which in EditField::ALL {
-        let rect = which.rect(cx);
-        let label_y = rect.y() - 15.0;
+        let rect = which.rect();
+        let label_y = rect.y() - 14.0;
         let left = form.left(which);
         let left_color = match left {
-            0 => theme::DANGER,
-            1..=20 => theme::WARNING,
-            _ => pal.text_muted,
+            0 => paper::DANGER,
+            1..=20 => paper::RED.base,
+            _ => paper::INK_3,
         };
-        ui.cx
-            .fonts
-            .write(ui.draw, Face::Text, which.label())
-            .left(rect.x(), label_y)
-            .size(theme::size::LABEL)
-            .color(pal.text_dim);
-        ui.cx
-            .fonts
-            .write(ui.draw, Face::Text, &left.to_string())
-            .right(rect.x() + rect.w(), label_y)
-            .size(theme::size::SMALL)
-            .color(left_color);
+        let fonts = &mut ui.cx.fonts;
+        fonts.write(ui.draw, Face::Rounded, which.label()).left(rect.x(), label_y).size(19.0).color(paper::INK_2);
+        fonts.write(ui.draw, Face::Text, &left.to_string()).right(rect.right(), label_y).size(15.0).color(left_color);
         let field =
             widgets::field().placeholder(which.placeholder()).max_chars(which.max()).multiline(which == EditField::Bio);
-        let typed = widgets::text_field(ui, gui, which, rect, field, form.value_mut(which));
+        let typed = sheet_paper::field(ui, which, rect, field, form.value_mut(which));
         if typed.response.focused {
             form.focused = which;
         }
-        submitted |= typed.submitted;
+        // Enter in the bio starts a line; in the music it saves.
+        submitted |= typed.submitted && which == EditField::Music;
     }
 
-    let saved = widgets::button(ui, "save", save_btn, if saving { "Sauvegarde..." } else { "Enregistrer" }, !saving);
-    let cancelled = widgets::button(ui, "cancel", cancel_btn, "Annuler", true);
     let mut asked = None;
-    for (picture, change, rect) in picture_buttons(cx) {
-        let label = match (picture, change) {
-            (Picture::Avatar, true) => "Changer l'avatar",
-            (Picture::Avatar, false) => "Retirer l'avatar",
-            (Picture::Banner, true) => "Changer la bannière",
-            (Picture::Banner, false) => "Retirer la bannière",
+    let mut x = MODAL.x() + PAD;
+    for picture in [Picture::Avatar, Picture::Banner] {
+        let fonts = &mut ui.cx.fonts;
+        let name = match picture {
+            Picture::Avatar => "Avatar",
+            Picture::Banner => "Bannière",
         };
-        let enabled = !busy && (change || picture_url(info, picture).is_some());
-        if widgets::button(ui, label, rect, label, enabled) {
-            asked = Some((picture, change));
+        fonts.write(ui.draw, Face::Rounded, name).left(x, PICTURES_Y + 18.0).size(19.0).color(paper::INK_2);
+        x += fonts.width(Face::Rounded, name, 19.0) + 12.0;
+        for (change, label, w) in [(true, "Changer", 110.0), (false, "Retirer", 100.0)] {
+            let enabled = !busy && (change || picture_url(info, picture).is_some());
+            if panel_button(ui, (name, change), Rect::new(x, PICTURES_Y, w, 36.0), label, (false, enabled)) {
+                asked = Some((picture, change));
+            }
+            x += w + 8.0;
         }
+        x += 24.0;
     }
-    if let Some((msg, color)) = form.status.shown(&pal) {
-        ui.cx
-            .fonts
-            .write(ui.draw, Face::Text, msg)
-            .center(cx, save_btn.y() + save_btn.h() + 21.0)
-            .size(theme::size::LABEL)
-            .color(color);
+
+    let save_rect = Rect::new(MODAL.right() - PAD - 180.0, BUTTONS_Y, 180.0, 44.0);
+    let cancel_rect = Rect::new(save_rect.x() - 12.0 - 140.0, BUTTONS_Y, 140.0, 44.0);
+    closed |= panel_button(ui, "cancel", cancel_rect, "Annuler", (false, true));
+    let label = if saving { "Sauvegarde…" } else { "Enregistrer" };
+    let saved = panel_button(ui, "save", save_rect, label, (true, !saving));
+    if let Some((msg, color)) = form.status.shown_on_paper() {
+        let fonts = &mut ui.cx.fonts;
+        let msg = fonts.fit(Face::Text, msg, 17.0, cancel_rect.x() - 16.0 - MODAL.x() - PAD);
+        fonts.write(ui.draw, Face::Text, &msg).left(MODAL.x() + PAD, cancel_rect.center().y).size(17.0).color(color);
     }
 
     match asked {
@@ -288,7 +278,7 @@ pub fn show(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, token: Option<String>, pro
     }
     if saved || submitted {
         save(form, token);
-    } else if cancelled {
+    } else if closed {
         profile.edit = None;
     }
 }
