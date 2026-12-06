@@ -9,6 +9,7 @@ use crate::nav::Transition;
 use crate::state::{AuthForm, Screen, State};
 use crate::theme::paper;
 use crate::tick::Tick;
+use crate::ui::paper::{moved, portrait, round_frame};
 use crate::ui::widgets::sounds;
 use crate::ui::{Face, Gui, Rect, Sheet, Status, Typeset};
 
@@ -234,17 +235,16 @@ fn account_corner(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, state: &State) -> bo
     let picture = gui.images.get_opt(auth.avatar_url.as_deref());
     let (response, visual) = control(ui, "account", frame, true, Role::Button, &auth.username);
     let clicked = sounds(response).clicked;
-    // A paper frame edged in ink on its shadow, lifted under the pointer, as the kit's buttons.
-    let lift = vec2(0.0, -2.0 * visual.hover);
+    // A round paper frame edged in ink on its shadow, lifted under the pointer, as the kit's buttons.
+    let radius = frame.w() / 2.0;
     let draw = &mut *ui.draw;
-    draw.rect(Rect { min: frame.min + 4.0, max: frame.max + 4.0 }).color(paper::INK);
-    let frame = Rect { min: frame.min + lift, max: frame.max + lift };
-    draw.rect(frame).color(paper::INK);
-    draw.rect(Rect { min: frame.min + 2.0, max: frame.max - 2.0 }).color(paper::PAPER);
-    crate::ui::paper::portrait(draw, frame.center(), frame.w() - 4.0, (&auth.username, picture.as_ref()));
+    draw.circle(frame.center() + 4.0, radius).color(paper::INK);
+    let frame = moved(frame, vec2(0.0, -2.0 * visual.hover));
+    round_frame(draw, frame.center(), radius);
+    portrait(draw, frame.center(), frame.w() - 6.0, (&auth.username, picture.as_ref()));
     if gui.stage.pad_active() {
-        // The pad button that opens the profile, on the frame's corner.
-        let at = vec2(frame.x() + 2.0, frame.bottom() - 2.0);
+        // The pad button that opens the profile, on the frame's lower left.
+        let at = frame.center() + vec2(-1.0, 1.0) * radius * std::f32::consts::FRAC_1_SQRT_2;
         ui.draw.circle(at, 11.0).color(paper::INK);
         let key = crate::pads::Pad::North.label();
         ui.cx.fonts.write(ui.draw, Face::Rounded, key).center(at.x, at.y).size(14.0).color(Color::WHITE);

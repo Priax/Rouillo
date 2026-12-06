@@ -11,7 +11,7 @@ use crate::nav::Transition;
 use crate::state::{Screen, State};
 use crate::theme::{self, paper};
 use crate::tick::Tick;
-use crate::ui::paper::{dashed_box, panel, Sheet};
+use crate::ui::paper::{dashed_box, panel, portrait, Sheet};
 use crate::ui::{Face, Fonts, Gui, Hint, Rect, Typeset};
 
 #[derive(Default)]
@@ -374,8 +374,7 @@ fn paint_panel(draw: &mut Draw, fonts: &mut Fonts, panel: &Panel, picture: Optio
     let picture = picture.filter(|_| matches!(panel, Panel::Found { .. }));
     let x = match picture {
         Some(picture) => {
-            draw.rect(Rect { min: PICTURE.min - 3.0, max: PICTURE.max + 3.0 }).color(paper::INK);
-            draw.image(picture, PICTURE);
+            portrait(draw, PICTURE.center(), PICTURE.w(), ("", Some(picture)));
             (PICTURE.right() + PANEL.right()) / 2.0
         }
         None => PANEL.center().x,

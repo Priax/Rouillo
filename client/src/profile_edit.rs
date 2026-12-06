@@ -2,8 +2,7 @@ use aero::ui::Ui;
 use shared::api::{Account, AccountPatch, Profile};
 
 use crate::http::{self, Json};
-use crate::picker::{self, Picked};
-use crate::state::{ProfileData, State};
+use crate::state::ProfileData;
 use crate::theme::paper;
 use crate::tick::Tick;
 use crate::ui::paper::{self as sheet_paper, modal_frame, panel_button, Sheet};
@@ -11,10 +10,9 @@ use crate::ui::{widgets, Face, Rect, Status, Typeset};
 
 const BIO_LINES: usize = 4;
 /// The modal, in the kit's units, and what it holds.
-const MODAL: Rect = Rect::new(120.0, 40.0, 720.0, 450.0);
+const MODAL: Rect = Rect::new(120.0, 68.0, 720.0, 394.0);
 const PAD: f32 = 24.0;
-const PICTURES_Y: f32 = 366.0;
-const BUTTONS_Y: f32 = 422.0;
+const BUTTONS_Y: f32 = MODAL.bottom() - PAD - 44.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum EditField {
@@ -57,21 +55,6 @@ impl EditField {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Picture {
-    Avatar,
-    Banner,
-}
-
-impl Picture {
-    const fn path(self) -> &'static str {
-        match self {
-            Self::Avatar => "me/avatar",
-            Self::Banner => "me/banner",
-        }
-    }
-}
-
 pub struct EditForm {
     pub bio: String,
     pub music: String,
@@ -79,8 +62,6 @@ pub struct EditForm {
     pub focused: EditField,
     pending: Option<Json<Account>>,
     pub status: Status,
-    picking: Option<Picture>,
-    uploading: Option<Json<Account>>,
 }
 
 impl Default for EditForm {
@@ -97,8 +78,6 @@ impl EditForm {
             focused: EditField::default(),
             pending: None,
             status: Status::default(),
-            picking: None,
-            uploading: None,
         }
     }
 
@@ -122,53 +101,7 @@ impl EditForm {
     }
 }
 
-fn picture_url(info: &Profile, picture: Picture) -> Option<&str> {
-    match picture {
-        Picture::Avatar => info.avatar_url.as_deref(),
-        Picture::Banner => info.banner_url.as_deref(),
-    }
-}
-
-fn poll_pictures(state: &mut State, p: &mut ProfileData) {
-    let token = state.auth.as_ref().map(|a| a.token.clone());
-    let Some(form) = p.edit.as_mut() else { return };
-
-    if let Some(picture) = form.picking {
-        match picker::take() {
-            Some(Picked::File(bytes)) => {
-                let slot = http::put_bytes(http::api_url(picture.path()), bytes, token);
-                form.uploading = Some(slot.json());
-                form.status = Status::info("Envoi de l'image…");
-                form.picking = None;
-            }
-            Some(Picked::Failed(msg)) => {
-                form.status = Status::error(msg);
-                form.picking = None;
-            }
-            Some(Picked::Cancelled) => form.picking = None,
-            None => {}
-        }
-    }
-
-    let Some(result) = http::take(&mut form.uploading) else {
-        return;
-    };
-    match result {
-        Ok(urls) => {
-            p.core.info.avatar_url.clone_from(&urls.avatar_url);
-            p.core.info.banner_url = urls.banner_url;
-            if let Some(auth) = state.auth.as_mut() {
-                auth.avatar_url = urls.avatar_url;
-            }
-            form.status = Status::success("Image mise à jour.");
-        }
-        Err(msg) => form.status = Status::error(msg),
-    }
-}
-
-pub fn poll(state: &mut State, p: &mut ProfileData) {
-    poll_pictures(state, p);
-
+pub fn poll(p: &mut ProfileData) {
     let Some(form) = p.edit.as_mut() else { return };
     let Some(result) = http::take(&mut form.pending) else {
         return;
@@ -200,12 +133,10 @@ pub fn update(tick: &Tick, profile: &mut ProfileData) {
     }
 }
 
-/// Shows the form in the kit's modal over `sheet`: the fields, the pictures, and the buttons to save or cancel.
+/// Shows the form in the kit's modal over `sheet`: the fields and the buttons to save or cancel.
 pub fn show(ui: &mut Ui<'_>, sheet: &Sheet, token: Option<String>, profile: &mut ProfileData) {
-    let info = &profile.core.info;
     let Some(form) = profile.edit.as_mut() else { return };
     let saving = form.pending.is_some();
-    let busy = form.uploading.is_some();
 
     let mut closed = modal_frame(ui, sheet, MODAL, "Modifier le profil");
     if !ui.cx.wants_keyboard() {
@@ -234,26 +165,6 @@ pub fn show(ui: &mut Ui<'_>, sheet: &Sheet, token: Option<String>, profile: &mut
         submitted |= typed.submitted && which == EditField::Music;
     }
 
-    let mut asked = None;
-    let mut x = MODAL.x() + PAD;
-    for picture in [Picture::Avatar, Picture::Banner] {
-        let fonts = &mut ui.cx.fonts;
-        let name = match picture {
-            Picture::Avatar => "Avatar",
-            Picture::Banner => "Bannière",
-        };
-        fonts.write(ui.draw, Face::Rounded, name).left(x, PICTURES_Y + 18.0).size(19.0).color(paper::INK_2);
-        x += fonts.width(Face::Rounded, name, 19.0) + 12.0;
-        for (change, label, w) in [(true, "Changer", 110.0), (false, "Retirer", 100.0)] {
-            let enabled = !busy && (change || picture_url(info, picture).is_some());
-            if panel_button(ui, (name, change), Rect::new(x, PICTURES_Y, w, 36.0), label, (false, enabled)) {
-                asked = Some((picture, change));
-            }
-            x += w + 8.0;
-        }
-        x += 24.0;
-    }
-
     let save_rect = Rect::new(MODAL.right() - PAD - 180.0, BUTTONS_Y, 180.0, 44.0);
     let cancel_rect = Rect::new(save_rect.x() - 12.0 - 140.0, BUTTONS_Y, 140.0, 44.0);
     closed |= panel_button(ui, "cancel", cancel_rect, "Annuler", (false, true));
@@ -265,17 +176,6 @@ pub fn show(ui: &mut Ui<'_>, sheet: &Sheet, token: Option<String>, profile: &mut
         fonts.write(ui.draw, Face::Text, &msg).left(MODAL.x() + PAD, cancel_rect.center().y).size(17.0).color(color);
     }
 
-    match asked {
-        Some((picture, true)) => {
-            form.picking = Some(picture);
-            picker::open();
-        }
-        Some((picture, false)) => {
-            let slot = http::delete(http::api_url(picture.path()), token.clone());
-            form.uploading = Some(slot.json());
-        }
-        None => {}
-    }
     if saved || submitted {
         save(form, token);
     } else if closed {

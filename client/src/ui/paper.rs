@@ -135,6 +135,11 @@ pub struct Hint<'a> {
     pub square: bool,
 }
 
+/// Returns how many of the view's units one of the kit's takes, the kit's screen fitting in `view`.
+pub fn zoom(view: View) -> f32 {
+    (Vec2::new(view.w, view.h) / KIT).min_element()
+}
+
 /// A screen in the new look, laid out in the kit's units.
 pub struct Sheet {
     /// The view, in the kit's units: it reaches past the kit's screen on the sides that are longer.
@@ -149,7 +154,7 @@ pub struct Sheet {
 impl Sheet {
     pub fn new(view: View, since: f32) -> Self {
         let size = Vec2::new(view.w, view.h);
-        let zoom = (size / KIT).min_element();
+        let zoom = zoom(view);
         let margin = (size / zoom - KIT) / 2.0;
         let reach = Rect::new(-margin.x, -margin.y, KIT.x + 2.0 * margin.x, KIT.y + 2.0 * margin.y);
         Self { reach, zoom, since, body: 412.0 }
@@ -167,6 +172,11 @@ impl Sheet {
 
     pub const fn reach(&self) -> Rect {
         self.reach
+    }
+
+    /// Returns `at`, in the view's units, in the kit's.
+    pub fn to_kit(&self, at: Vec2) -> Vec2 {
+        self.transform().inverse().transform_point2(at)
     }
 
     pub fn since(&self) -> f32 {
@@ -361,7 +371,7 @@ pub fn button(
     label: &str,
     (primary, enabled): (bool, bool),
 ) -> bool {
-    plate_button(ui, key, rect, label, (primary, enabled, true))
+    plate_button(ui, key, rect, label, (primary, enabled, true)).0
 }
 
 /// Like [`button`], upright, as the kit's buttons in a panel or a modal.
@@ -372,16 +382,31 @@ pub fn panel_button(
     label: &str,
     (primary, enabled): (bool, bool),
 ) -> bool {
-    plate_button(ui, key, rect, label, (primary, enabled, false))
+    plate_button(ui, key, rect, label, (primary, enabled, false)).0
 }
 
+/// Like [`panel_button`], with `glyph` drawn `size` wide in `color` in place of a label, grayed when not `enabled`.
+/// Returns whether it was clicked.
+pub fn icon_button(
+    ui: &mut Ui<'_>,
+    key: impl std::hash::Hash,
+    rect: Rect,
+    (glyph, size, color): (super::Icon, f32, Color),
+    enabled: bool,
+) -> bool {
+    let (clicked, face) = plate_button(ui, key, rect, "", (false, enabled, false));
+    icon(ui.draw, glyph, face.center(), size, if enabled { color } else { paper::INK_3 });
+    clicked
+}
+
+/// Draws a plate button. Returns whether it was clicked and where its face is, as it moves under the pointer.
 fn plate_button(
     ui: &mut Ui<'_>,
     key: impl std::hash::Hash,
     rect: Rect,
     label: &str,
     (primary, enabled, slant): (bool, bool, bool),
-) -> bool {
+) -> (bool, Rect) {
     let (response, visual) = control(ui, key, rect, enabled, Role::Button, label);
     let clicked = sounds(response).clicked;
     let draw = &mut *ui.draw;
@@ -418,7 +443,7 @@ fn plate_button(
     let color = if enabled { paper::INK } else { paper::INK_3 };
     let center = rect.center();
     ui.cx.fonts.write(draw, Face::Rounded, label).center(center.x, center.y).size(rect.h() * 0.42).color(color);
-    clicked
+    (clicked, rect)
 }
 
 /// Draws the kit's panel: paper with an ink rim of 3 and a solid ink shadow of 5.
@@ -474,17 +499,25 @@ pub fn tab(ui: &mut Ui<'_>, rect: Rect, text: &str, selected: bool) -> bool {
     clicked
 }
 
-/// Draws a player's picture `size` wide in an ink frame, or without one a puyo of a color that `name` picks.
+/// Draws a player's picture `size` wide in an ink ring, or without one a puyo of a color that `name` picks.
 pub fn portrait(draw: &mut Draw, center: Vec2, size: f32, (name, picture): (&str, Option<&aero::image::Image>)) {
     const KINDS: [PuyoType; 5] = [PuyoType::Red, PuyoType::Green, PuyoType::Blue, PuyoType::Yellow, PuyoType::Purple];
     let rect = Rect::new(center.x - size / 2.0, center.y - size / 2.0, size, size);
     if let Some(picture) = picture {
-        draw.rect(Rect { min: rect.min - 2.0, max: rect.max + 2.0 }).color(paper::INK);
+        // The server cuts avatars round, so the ink shows only as a ring around them.
+        let ring = if size < 60.0 { 2.0 } else { 3.0 };
+        draw.circle(center, size / 2.0 + ring).color(paper::INK);
         draw.image(picture, rect);
         return;
     }
     let kind = KINDS[name.bytes().map(usize::from).sum::<usize>() % KINDS.len()];
     crate::sprites::single(draw, &crate::sprites::Puyo::new(kind, center.into(), size * 0.44));
+}
+
+/// Draws a paper disc of `radius` in an ink ring 3 wide, to hold a [`portrait`].
+pub fn round_frame(draw: &mut Draw, center: Vec2, radius: f32) {
+    draw.circle(center, radius).color(paper::INK);
+    draw.circle(center, radius - 3.0).color(paper::PAPER);
 }
 
 /// Shows the kit's tabs from `origin`, each slanted 12 degrees, the `selected` one in ink over an accent rule.
@@ -608,8 +641,8 @@ pub fn modal_frame(ui: &mut Ui<'_>, sheet: &Sheet, rect: Rect, title: &str) -> b
     panel(ui.draw, rect);
     let fonts = &mut ui.cx.fonts;
     fonts.write(ui.draw, Face::Rounded, title).left(rect.x() + 22.0, close.center().y).size(32.0).color(paper::INK);
-    let clicked = panel_button(ui, "close", close, "", (false, true));
-    close_icon(ui.draw, close.center());
+    let (clicked, face) = plate_button(ui, "close", close, "", (false, true, false));
+    close_icon(ui.draw, face.center());
     clicked
 }
 

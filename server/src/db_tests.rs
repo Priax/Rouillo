@@ -406,6 +406,11 @@ async fn db_avatars_are_uploaded_served_and_removed(pool: PgPool) {
     assert_eq!((status, json(&body)["avatar_url"].is_null()), (200, true));
     let (status, _) = read(send("GET", &url, Vec::new(), false).await.unwrap()).await;
     assert_eq!(status, 404);
+
+    // Pictures are cached for good under their URL, so a new one after a removal must not reuse it.
+    let (status, body) = read(send("PUT", "/api/me/avatar", noisy_png(300, 300), true).await.unwrap()).await;
+    assert_eq!(status, 200, "{body:?}");
+    assert_ne!(json(&body)["avatar_url"].as_str(), Some(url.as_str()));
 }
 
 #[sqlx::test]

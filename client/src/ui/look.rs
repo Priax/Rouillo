@@ -1,11 +1,12 @@
 use aero::draw::Draw;
 use aero::geom::{Color, Rect as Area};
 use aero::math::{vec2, Affine2, Vec2};
-use aero::theme::{Content, Painter, StepperLook, Theme, Visual};
+use aero::text::Fonts;
+use aero::theme::{Content, MenuItemLook, Painter, StepperLook, Theme, Visual};
 
 use super::button::paint_icon;
-use super::{faces, Face, Icon, Rect};
-use crate::theme::{self, Palette};
+use super::{faces, Face, Icon, Rect, Typeset};
+use crate::theme::{self, paper, Palette};
 
 const HOVER_GROW: f32 = 0.03;
 const PRESS_SHRINK: f32 = 0.04;
@@ -22,12 +23,18 @@ const FIELD_BORDER: f32 = 2.0;
 const VALUE_PADDING: f32 = 12.0;
 /// How far a stepper's focus ring stands out of it.
 const RING_GAP: f32 = 4.0;
+/// A menu entry's height and text size, and its least width, in the kit's units.
+const MENU_ROW: f32 = 40.0;
+const MENU_TEXT: f32 = 18.0;
+const MENU_WIDTH: f32 = 180.0;
 
 /// How the game's widgets look: raised buttons that grow under the pointer, underlined tabs, links, in the colors of
 /// the screen shown.
 #[derive(Clone)]
 pub struct Look {
     pub palette: Palette,
+    /// The kit's scale on the paper screens, which menus follow: Aero draws them in the window's units.
+    pub zoom: f32,
 }
 
 impl Look {
@@ -36,9 +43,38 @@ impl Look {
         let layout = p.fonts.layout_kept(text, &faces().style(face, size));
         p.draw.text_colored(p.fonts, &layout, center - layout.size() * 0.5, color);
     }
+
+    /// Runs `paint` in the kit's units from `area`'s top left corner, giving it `area`'s size in them.
+    fn in_kit(&self, p: &mut Painter<'_>, area: Area, paint: impl FnOnce(&mut Painter<'_>, Vec2)) {
+        p.draw.push_transform(Affine2::from_scale_angle_translation(Vec2::splat(self.zoom), 0.0, area.min));
+        paint(p, area.size() / self.zoom);
+        p.draw.pop_transform();
+    }
 }
 
 impl Theme for Look {
+    fn menu(&self, p: &mut Painter<'_>, area: Area) {
+        self.in_kit(p, area, |p, size| super::paper::panel(p.draw, Rect::new(0.0, 0.0, size.x, size.y)));
+    }
+
+    fn menu_item(&self, p: &mut Painter<'_>, area: Area, item: MenuItemLook<'_>, visual: Visual) {
+        self.in_kit(p, area, |p, size| {
+            if visual.hover > 0.0 {
+                // A disabled entry takes the focus from the arrows, as in any menu, but stays grey.
+                let fill = if visual.enabled { paper::ACCENT } else { paper::INK.with_alpha(0.08) };
+                let fill = fill.with_alpha(fill.a * visual.hover);
+                p.draw.rect(Rect::new(0.0, 1.0, size.x, size.y - 2.0)).color(fill);
+            }
+            let ink = if visual.enabled { paper::INK } else { paper::INK_3 };
+            p.fonts.write(p.draw, Face::Text, item.label).left(14.0, size.y / 2.0).size(MENU_TEXT).color(ink);
+        });
+    }
+
+    fn menu_item_size(&self, fonts: &mut Fonts, item: MenuItemLook<'_>) -> Vec2 {
+        let width = fonts.width(Face::Text, item.label, MENU_TEXT) + 28.0;
+        vec2(width.max(MENU_WIDTH), MENU_ROW) * self.zoom
+    }
+
     fn button(&self, p: &mut Painter<'_>, area: Area, content: Content<'_>, visual: Visual) {
         let pal = &self.palette;
         let b = Rect::new(area.min.x, area.min.y, area.size().x, area.size().y);

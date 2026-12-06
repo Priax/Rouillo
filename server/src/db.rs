@@ -156,9 +156,10 @@ pub async fn set_image(pool: &DbPool, user_id: Uuid, kind: Kind, data: Vec<u8>) 
     Ok(user)
 }
 
+/// Removes a picture. Its row stays, emptied, so that the next picture gets the next version and a URL no cache has.
 pub async fn delete_image(pool: &DbPool, user_id: Uuid, kind: Kind) -> Result<User, sqlx::Error> {
     let mut tx = pool.begin().await?;
-    sqlx::query("DELETE FROM user_images WHERE user_id = $1 AND kind = $2")
+    sqlx::query("UPDATE user_images SET data = '' WHERE user_id = $1 AND kind = $2")
         .bind(user_id)
         .bind(kind.name())
         .execute(&mut *tx)
@@ -182,11 +183,13 @@ async fn set_image_url(
 }
 
 pub async fn get_image(pool: &DbPool, user_id: Uuid, kind: Kind) -> Result<Option<Vec<u8>>, sqlx::Error> {
-    sqlx::query_scalar::<_, Vec<u8>>("SELECT data FROM user_images WHERE user_id = $1 AND kind = $2")
-        .bind(user_id)
-        .bind(kind.name())
-        .fetch_optional(pool)
-        .await
+    sqlx::query_scalar::<_, Vec<u8>>(
+        "SELECT data FROM user_images WHERE user_id = $1 AND kind = $2 AND length(data) > 0",
+    )
+    .bind(user_id)
+    .bind(kind.name())
+    .fetch_optional(pool)
+    .await
 }
 
 pub async fn delete_user_sessions(pool: &DbPool, user_id: Uuid) -> Result<(), sqlx::Error> {

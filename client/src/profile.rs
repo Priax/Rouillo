@@ -6,6 +6,7 @@ use aero::geom::Color;
 use aero::image::Image;
 use aero::input::KeyCode;
 use aero::math::{vec2, Vec2};
+use aero::menu::ContextMenu;
 use aero::ui::{Role, Ui};
 use aero::widgets::control;
 use shared::api::{Friend, FriendRequest, MatchEntry, Profile, Uuid};
@@ -15,25 +16,29 @@ use crate::history::History;
 use crate::http;
 use crate::nav::Transition;
 use crate::profile_edit::{self, EditForm};
+use crate::profile_pictures::{self as pictures_ui, Action, MenuState, Picture, Uploads};
 use crate::state::{FriendsData, FriendshipStatus, OtherProfileData, ProfileCore, ProfileData, Screen, State};
 use crate::theme::paper;
 use crate::tick::Tick;
-use crate::ui::paper::{about as about_point, icon, modal_frame, panel, panel_button, portrait, skew_x, Sheet};
+use crate::ui::paper::{
+    about as about_point, icon_button, modal_frame, panel, panel_button, portrait, round_frame, skew_x, Sheet,
+};
 use crate::ui::widgets::sounds;
 use crate::ui::{Face, Fonts, Gui, Hint, Icon, Rect, Status, Typeset};
 
-/// Who the player is: the banner, the picture, the name, the statistics and the start of the bio.
-const ID: Rect = Rect::new(40.0, 100.0, 300.0, 346.0);
-const BANNER: Rect = Rect::new(43.0, 103.0, 294.0, 84.0);
-const PICTURE: f32 = 88.0;
-const STATS_TOP: f32 = 266.0;
+/// The banner's bottom edge: it runs from the top of the view, under the header, across the sheet.
+const BANNER_BOTTOM: f32 = 204.0;
+/// Who the player is, under the banner: the picture on its edge, the name, the statistics and the start of the bio.
+const ID: Rect = Rect::new(40.0, 204.0, 300.0, 242.0);
+const PICTURE: f32 = 104.0;
+const STATS_TOP: f32 = 292.0;
 const STAT_H: f32 = 27.0;
-const BIO_TOP: f32 = 386.0;
-const MORE: Rect = Rect::new(214.0, 404.0, 108.0, 30.0);
-/// The matches, a page of rows under the title.
-const MATCHES: Rect = Rect::new(360.0, 100.0, 560.0, 346.0);
-const ROWS_TOP: f32 = 152.0;
-const ROW_H: f32 = 57.0;
+const BIO_TOP: f32 = 404.0;
+const MORE: Rect = Rect::new(232.0, 420.0, 108.0, 28.0);
+/// The matches, a page of rows under the title, over the banner.
+const MATCHES: Rect = Rect::new(360.0, 136.0, 560.0, 310.0);
+const ROWS_TOP: f32 = 186.0;
+const ROW_H: f32 = 51.0;
 const ROWS: usize = 5;
 const PAGE_BUTTON: f32 = 34.0;
 /// The middles of a match's numbers, from the row's left: chain, nuisance, length.
@@ -67,13 +72,21 @@ fn load_core(user_id: Uuid, username: String, elo: i32, token: Option<String>) -
         user_id,
         info: Profile { id: user_id, username, elo, ..Profile::default() },
         about_open: false,
+        picture_menu: MenuState::Closed,
+        enlarged: None,
         profile_slot: Some(profile_slot),
         replay_status: Status::Empty,
         favorite_slot: None,
     }
 }
 
-/// Closes the whole bio on Escape, then leaves; Left and Right turn the matches' pages. Returns where Escape leads.
+/// Returns whether something is open over the profile: the whole bio, a picture's menu or a picture in full.
+const fn overlaid(core: &ProfileCore) -> bool {
+    core.about_open || !matches!(core.picture_menu, MenuState::Closed) || core.enlarged.is_some()
+}
+
+/// Closes what is open over the profile on Escape, or else leaves; Left and Right turn the matches' pages. Returns
+/// where Escape leads.
 fn update_core(tick: &Tick, core: &mut ProfileCore) -> Transition {
     core.history.fit(ROWS);
     match http::take(&mut core.favorite_slot) {
@@ -81,9 +94,16 @@ fn update_core(tick: &Tick, core: &mut ProfileCore) -> Transition {
         Some(Err(e)) => core.replay_status = Status::error(e),
         None => {}
     }
-    if core.about_open {
+    if overlaid(core) {
         if tick.back() {
             core.about_open = false;
+            core.enlarged = None;
+            if core.picture_menu == MenuState::Open {
+                core.picture_menu = MenuState::Closing;
+            }
+        }
+        if core.picture_menu == MenuState::Shut {
+            core.picture_menu = MenuState::Closed;
         }
         return Transition::Stay;
     }
@@ -188,6 +208,15 @@ struct Pictures {
     avatar: Option<Image>,
 }
 
+impl Pictures {
+    const fn get(&self, picture: Picture) -> Option<&Image> {
+        match picture {
+            Picture::Avatar => self.avatar.as_ref(),
+            Picture::Banner => self.banner.as_ref(),
+        }
+    }
+}
+
 fn pictures(gui: &mut Gui, info: &Profile) -> Pictures {
     Pictures {
         banner: gui.images.get_opt(info.banner_url.as_deref()),
@@ -195,29 +224,98 @@ fn pictures(gui: &mut Gui, info: &Profile) -> Pictures {
     }
 }
 
-/// Draws who the player is in the left panel; returns whether « Voir plus » was clicked.
-fn identity(ui: &mut Ui<'_>, core: &ProfileCore, pics: &Pictures, failed: bool) -> bool {
-    panel(ui.draw, ID);
+/// What a click on the player's side asks for.
+#[derive(Default)]
+struct IdentityClick {
+    more: bool,
+    picture: Option<(Picture, Action)>,
+    /// Whether a picture's menu is open.
+    menu: bool,
+}
+
+/// Makes `picture` in `zone` clickable, with its menu. A right-click opens it at the pointer; on one's own profile, so
+/// does a click, or at `anchor` from the keyboard or a gamepad. On another's, a click shows the picture in full, and
+/// their picture not set does nothing. `busy` is `Some` on one's own profile, with whether an upload is under way.
+/// Returns how lit it is, from hover or focus, what was asked, and whether its menu is open.
+fn picture_zone(
+    ui: &mut Ui<'_>,
+    sheet: &Sheet,
+    (picture, zone, anchor): (Picture, Rect, Vec2),
+    (set, busy, closing): (bool, Option<bool>, bool),
+) -> (f32, Option<Action>, bool) {
+    if busy.is_none() && !set {
+        return (0.0, None, false);
+    }
+    let (response, visual) = control(ui, picture.name(), zone, true, Role::Button, picture.name());
+    let response = sounds(response);
+    let lit = if visual.focused { 1.0 } else { visual.hover };
+    let (mut asked, mut open_at) = (None, None);
+    if response.clicked && busy.is_none() {
+        asked = Some(Action::Enlarge);
+    } else if response.clicked {
+        let pointer = ui.cx.input.pointer().filter(|_| !response.focus_visible);
+        open_at = Some(pointer.map_or(anchor, |p| sheet.tilt().inverse().transform_point2(sheet.to_kit(p))));
+    }
+    let entries = pictures_ui::entries(set, busy);
+    let menu = ContextMenu::new(&entries).open_at(open_at).closing(closing);
+    let key = (picture.name(), "menu");
+    let picked = menu.show(ui, key, zone, &response);
+    (lit, asked.or(picked), ContextMenu::<Action>::is_open(ui, key))
+}
+
+/// Draws the banner and, under it, who the player is; their pictures answer clicks as [`picture_zone`] says, with
+/// `busy`.
+fn identity(
+    ui: &mut Ui<'_>,
+    sheet: &Sheet,
+    (core, busy): (&ProfileCore, Option<bool>),
+    pics: &Pictures,
+    failed: bool,
+) -> IdentityClick {
+    let mut click = IdentityClick::default();
+    // Past the view's edges, which the sheet's turn would otherwise uncover.
+    let reach = sheet.reach();
+    let banner = Rect::new(reach.x() - 40.0, reach.y() - 60.0, reach.w() + 80.0, BANNER_BOTTOM - reach.y() + 60.0);
+    let center = vec2(ID.x() + 20.0 + PICTURE / 2.0, BANNER_BOTTOM);
+    let frame = Rect::new(center.x - PICTURE / 2.0, center.y - PICTURE / 2.0, PICTURE, PICTURE);
+    let info = &core.info;
+    // The banner answers above the matches, where nothing lies over it.
+    let banner_zone = Rect::new(reach.x(), reach.y(), reach.w(), MATCHES.y() - reach.y());
+    let banner_anchor = vec2(ID.x(), MATCHES.y() - 40.0);
+    let closing = core.picture_menu == MenuState::Closing;
+    let banner_at = (Picture::Banner, banner_zone, banner_anchor);
+    let (banner_lit, banner_ask, banner_menu) =
+        picture_zone(ui, sheet, banner_at, (Picture::Banner.url(info).is_some(), busy, closing));
+    let avatar_at = (Picture::Avatar, frame, center + PICTURE * 0.35);
+    let (avatar_lit, avatar_ask, avatar_menu) =
+        picture_zone(ui, sheet, avatar_at, (Picture::Avatar.url(info).is_some(), busy, closing));
+    click.picture = banner_ask.map(|a| (Picture::Banner, a)).or(avatar_ask.map(|a| (Picture::Avatar, a)));
+    click.menu = banner_menu || avatar_menu;
+
     let draw = &mut *ui.draw;
     match &pics.banner {
-        Some(banner) => cover(draw, banner, BANNER),
+        Some(picture) => cover(draw, picture, banner),
         None => {
-            draw.rect(BANNER).color(paper::BLUE.base);
-            crate::ui::paper::halftone_alpha(draw, &BANNER.corners(), BANNER.min, 0.3);
+            // Lighter than the header, which lies over it in the same hue.
+            draw.rect(banner).color(crate::theme::mix(paper::BLUE.base, Color::WHITE, 0.55));
+            crate::ui::paper::halftone_alpha(draw, &banner.corners(), banner.min, 0.3);
         }
     }
-    let center = vec2(ID.x() + 20.0 + PICTURE / 2.0, BANNER.bottom());
-    let frame = Rect::new(center.x - PICTURE / 2.0, center.y - PICTURE / 2.0, PICTURE, PICTURE);
-    draw.rect(Rect { min: frame.min - 3.0, max: frame.max + 3.0 }).color(paper::INK);
-    draw.rect(frame).color(paper::PAPER);
-    portrait(draw, center, PICTURE, (&core.info.username, pics.avatar.as_ref()));
+    let rule = crate::theme::mix(paper::INK, paper::ACCENT, banner_lit);
+    draw.rect(Rect::new(banner.x(), BANNER_BOTTOM - 3.0, banner.w(), 3.0)).color(rule);
+    round_frame(draw, center, PICTURE / 2.0 + 3.0);
+    portrait(draw, center, PICTURE, (&info.username, pics.avatar.as_ref()));
+    if avatar_lit > 0.0 {
+        let ring = paper::ACCENT.with_alpha(avatar_lit);
+        draw.circle(center, PICTURE / 2.0 + 3.0).stroke(ring, 4.0);
+    }
 
     let fonts = &mut ui.cx.fonts;
     let text_x = frame.right() + 16.0;
-    let name = fonts.fit(Face::Rounded, &core.info.username, 26.0, ID.right() - 16.0 - text_x);
-    fonts.write(draw, Face::Rounded, &name).left(text_x, BANNER.bottom() + 22.0).size(26.0).color(paper::INK);
-    let elo = format!("ELO {}", core.info.elo);
-    fonts.write(draw, Face::Rounded, &elo).left(text_x, BANNER.bottom() + 50.0).size(20.0).color(paper::INK_2);
+    let name = fonts.fit(Face::Rounded, &info.username, 26.0, ID.right() - 16.0 - text_x);
+    fonts.write(draw, Face::Rounded, &name).left(text_x, BANNER_BOTTOM + 22.0).size(26.0).color(paper::INK);
+    let elo = format!("ELO {}", info.elo);
+    fonts.write(draw, Face::Rounded, &elo).left(text_x, BANNER_BOTTOM + 50.0).size(20.0).color(paper::INK_2);
 
     let (left, right) = (ID.x() + 18.0, ID.right() - 18.0);
     let middle = (STATS_TOP + BIO_TOP) / 2.0;
@@ -227,13 +325,12 @@ fn identity(ui: &mut Ui<'_>, core: &ProfileCore, pics: &Pictures, failed: bool) 
             .center(ID.center().x, middle)
             .size(20.0)
             .color(paper::DANGER);
-        return false;
+        return click;
     }
     if core.profile_slot.is_some() {
         fonts.write(draw, Face::Text, "Chargement…").center(ID.center().x, middle).size(20.0).color(paper::INK_2);
-        return false;
+        return click;
     }
-    let info = &core.info;
     let stats = [
         ("Amical (parties)", win_rate(info.casual_wins, info.casual_matches)),
         ("Classé (séries)", win_rate(info.ranked_series_won, info.ranked_series)),
@@ -253,7 +350,8 @@ fn identity(ui: &mut Ui<'_>, core: &ProfileCore, pics: &Pictures, failed: bool) 
     let first = fonts.fit(Face::Text, first, 17.0, right - left);
     fonts.write(draw, Face::Text, &first).left(left, BIO_TOP).size(17.0).color(color);
     let more = lines.len() > 1 || info.favorite_music.as_deref().is_some_and(|m| !m.is_empty());
-    more && panel_button(ui, "more", MORE, "Voir plus", (false, true))
+    click.more = more && panel_button(ui, "more", MORE, "Voir plus", (false, true));
+    click
 }
 
 /// Draws the matches in the right panel; returns what a click asked for.
@@ -276,11 +374,9 @@ fn matches(ui: &mut Ui<'_>, core: &mut ProfileCore, own: bool) -> Option<History
         fonts.write(ui.draw, Face::Text, &text).right(prev.x() - 12.0, title_y).size(18.0).color(paper::INK_2);
         for (rect, by, glyph) in [(prev, -1, Icon::Previous), (next, 1, Icon::Next)] {
             let can = if by < 0 { page > 0 } else { page + 1 < pages };
-            if panel_button(ui, ("page", by), rect, "", (false, can)) {
+            if icon_button(ui, ("page", by), rect, (glyph, 30.0, paper::INK), can) {
                 core.history.turn(by, total);
             }
-            let ink = if can { paper::INK } else { paper::INK_3 };
-            icon(ui.draw, glyph, rect.center(), 30.0, ink);
         }
     }
 
@@ -372,12 +468,11 @@ fn match_row(ui: &mut Ui<'_>, rect: Rect, m: &MatchEntry, (viewed_id, own): (Uui
         click = Some(HistoryClick::Replay(m.id, u8::try_from(me.slot).unwrap_or(1)));
     }
     if own && (m.has_replay || m.favorite) {
-        if panel_button(ui, ("favorite", &m.id), star, "", (false, true)) {
-            click = Some(HistoryClick::Favorite(m.id, !m.favorite));
-        }
         let (glyph, color) =
             if m.favorite { (Icon::Star, paper::YELLOW.base) } else { (Icon::StarOutline, paper::INK_2) };
-        icon(ui.draw, glyph, star.center(), 40.0, color);
+        if icon_button(ui, ("favorite", &m.id), star, (glyph, 40.0, color), true) {
+            click = Some(HistoryClick::Favorite(m.id, !m.favorite));
+        }
     }
     click
 }
@@ -416,6 +511,31 @@ fn about(ui: &mut Ui<'_>, sheet: &Sheet, info: &Profile) -> bool {
     closed
 }
 
+/// Does what a picture's menu or a click on another's picture asked for, and keeps whether a menu is open. `uploads`
+/// change one's own.
+fn take_picture(core: &mut ProfileCore, click: &IdentityClick, uploads: Option<(&mut Uploads, Option<String>)>) {
+    core.picture_menu = match core.picture_menu {
+        _ if click.menu => MenuState::Open,
+        MenuState::Open | MenuState::Closing => MenuState::Shut,
+        state => state,
+    };
+    match (click.picture, uploads) {
+        (Some((picture, Action::Enlarge)), _) => core.enlarged = Some(picture),
+        (Some((picture, Action::Change)), Some((uploads, _))) => uploads.change(picture),
+        (Some((picture, Action::Remove)), Some((uploads, token))) => uploads.remove(picture, token),
+        _ => {}
+    }
+}
+
+/// Shows the picture asked for in full, until its window is closed.
+fn enlarged(ui: &mut Ui<'_>, sheet: &Sheet, core: &mut ProfileCore, pics: &Pictures) {
+    if let Some(picture) = core.enlarged {
+        if pictures_ui::show_enlarged(ui, sheet, picture, pics.get(picture)) {
+            core.enlarged = None;
+        }
+    }
+}
+
 /// Writes `status` under the matches.
 fn status_line(ui: &mut Ui<'_>, status: Option<(&str, Color)>) {
     if let Some((text, color)) = status {
@@ -437,14 +557,20 @@ pub fn enter_profile(state: &State) -> Transition {
     };
     let core = load_core(auth.user_id, auth.username.clone(), auth.elo, Some(auth.token.clone()));
 
-    Transition::Push(Screen::Profile(Box::new(ProfileData { core, edit: None, account: None })))
+    Transition::Push(Screen::Profile(Box::new(ProfileData {
+        core,
+        edit: None,
+        account: None,
+        uploads: Uploads::default(),
+    })))
 }
 
 /// What comes back and the keys: E edits, C opens the account, D logs out. The clicks are in [`show_profile`].
 pub fn update_profile(tick: &Tick, state: &mut State, p: &mut ProfileData) -> Transition {
     poll_core_profile(&mut p.core);
     p.core.history.poll();
-    profile_edit::poll(state, p);
+    profile_edit::poll(p);
+    p.uploads.poll(state, &mut p.core.info);
 
     if p.edit.is_some() {
         profile_edit::update(tick, p);
@@ -453,7 +579,7 @@ pub fn update_profile(tick: &Tick, state: &mut State, p: &mut ProfileData) -> Tr
     if p.account.is_some() {
         return update_account(tick, state, p);
     }
-    if !p.core.about_open {
+    if !overlaid(&p.core) {
         if tick.pressed(KeyCode::KeyE) {
             p.edit = Some(EditForm::open(&p.core.info));
             return Transition::Stay;
@@ -506,16 +632,19 @@ pub fn show_profile(ui: &mut Ui<'_>, gui: &mut Gui, state: &mut State, p: &mut P
         Hint { key: "C", label: "Compte", square: true },
         Hint { key: "D", label: "Déconnexion", square: true },
     ];
-    let open = p.edit.is_some() || p.account.is_some() || p.core.about_open;
-    let (mut more, mut click, mut outcome) = (false, None, Outcome::Stay);
+    let open = p.edit.is_some() || p.account.is_some() || overlaid(&p.core);
+    let window = p.edit.is_some() || p.account.is_some() || p.core.about_open || p.core.enlarged.is_some();
+    let (mut id, mut click, mut outcome) = (IdentityClick::default(), None, Outcome::Stay);
     let frame = on_sheet(ui, gui, &hints, |ui, sheet, layer| match layer {
         Layer::Body => {
-            more = identity(ui, &p.core, &pics, false);
+            id = identity(ui, sheet, (&p.core, Some(p.uploads.busy())), &pics, false);
             click = matches(ui, &mut p.core, true);
-            status_line(ui, p.core.replay_status.shown_on_paper());
+            status_line(ui, p.uploads.status.shown_on_paper().or(p.core.replay_status.shown_on_paper()));
         }
-        Layer::Over if open => ui.modal(|ui| {
-            if p.edit.is_some() {
+        Layer::Over if window => ui.modal(|ui| {
+            if p.core.enlarged.is_some() {
+                enlarged(ui, sheet, &mut p.core, &pics);
+            } else if p.edit.is_some() {
                 profile_edit::show(ui, sheet, token.clone(), p);
             } else if let Some(form) = p.account.as_mut() {
                 outcome = account::show(ui, sheet, form, token.clone());
@@ -525,6 +654,7 @@ pub fn show_profile(ui: &mut Ui<'_>, gui: &mut Gui, state: &mut State, p: &mut P
         }),
         Layer::Over => {}
     });
+    take_picture(&mut p.core, &id, Some((&mut p.uploads, token)));
 
     if open {
         return account_outcome(state, p, outcome);
@@ -535,7 +665,7 @@ pub fn show_profile(ui: &mut Ui<'_>, gui: &mut Gui, state: &mut State, p: &mut P
         Some(1) => p.edit = Some(EditForm::open(&p.core.info)),
         Some(2) => p.account = Some(AccountForm::open()),
         Some(_) => return crate::menu::do_logout(state),
-        None => p.core.about_open = more,
+        None => p.core.about_open = id.more,
     }
     act_on_history(state, &mut p.core, click)
 }
@@ -616,7 +746,7 @@ pub fn update_other_profile(tick: &Tick, state: &State, p: &mut OtherProfileData
     }
     p.core.history.poll();
     poll_friend(p);
-    if !p.core.about_open && tick.pressed(KeyCode::KeyA) && can_add(p) {
+    if !overlaid(&p.core) && tick.pressed(KeyCode::KeyA) && can_add(p) {
         add_friend(state, p);
     }
     update_core(tick, &mut p.core)
@@ -642,22 +772,24 @@ pub fn show_other_profile(ui: &mut Ui<'_>, gui: &mut Gui, state: &mut State, p: 
         }
         _ => None,
     };
-    let open = p.core.about_open;
-    let (mut more, mut click) = (false, None);
+    let open = overlaid(&p.core);
+    let (mut id, mut click) = (IdentityClick::default(), None);
     let frame = on_sheet(ui, gui, &hints, |ui, sheet, layer| match layer {
         Layer::Body => {
-            more = identity(ui, &p.core, &pics, p.load_failed);
+            id = identity(ui, sheet, (&p.core, None), &pics, p.load_failed);
             click = matches(ui, &mut p.core, false);
             let status = p.friend_status.shown_on_paper().or(p.core.replay_status.shown_on_paper()).or(said);
             status_line(ui, status);
         }
-        Layer::Over if open => {
+        Layer::Over if p.core.enlarged.is_some() => ui.modal(|ui| enlarged(ui, sheet, &mut p.core, &pics)),
+        Layer::Over if p.core.about_open => {
             if ui.modal(|ui| about(ui, sheet, &p.core.info)) {
                 p.core.about_open = false;
             }
         }
         Layer::Over => {}
     });
+    take_picture(&mut p.core, &id, None);
 
     if open {
         return Transition::Stay;
@@ -666,7 +798,7 @@ pub fn show_other_profile(ui: &mut Ui<'_>, gui: &mut Gui, state: &mut State, p: 
         _ if frame.back => return Transition::Pop,
         Some(0) => return Transition::Pop,
         Some(_) => add_friend(state, p),
-        None => p.core.about_open = more,
+        None => p.core.about_open = id.more,
     }
     act_on_history(state, &mut p.core, click)
 }

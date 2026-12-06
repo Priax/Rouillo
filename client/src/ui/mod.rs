@@ -151,7 +151,7 @@ impl Stage {
 
     /// The look of the game's widgets, in this screen's colors.
     pub const fn look(&self) -> Look {
-        Look { palette: self.palette }
+        Look { palette: self.palette, zoom: 1.0 }
     }
 
     /// The seconds since the current screen came in; very large for the first one, which shows up at once.

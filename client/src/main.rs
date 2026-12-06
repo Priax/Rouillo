@@ -36,6 +36,7 @@ mod pads;
 mod picker;
 mod profile;
 mod profile_edit;
+mod profile_pictures;
 mod ranked;
 mod replay;
 mod rooms;
@@ -358,6 +359,7 @@ fn update(cx: &mut Cx, root: &mut Root) {
     gui.stage.set_screen(nav.current().id(), nav.current().hue(), fade);
     if let Some(look) = cx.theme_mut::<ui::Look>() {
         look.palette = gui.stage.palette();
+        look.zoom = ui::paper::zoom(view);
     }
     if gui.stage.transitioning() {
         cx.request_redraw();

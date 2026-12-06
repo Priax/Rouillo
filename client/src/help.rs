@@ -15,7 +15,7 @@ use crate::pads::{Pad, Pads};
 use crate::state::{Screen, State};
 use crate::theme::paper;
 use crate::tick::Tick;
-use crate::ui::paper::{icon, panel, panel_button, tabs, Sheet};
+use crate::ui::paper::{icon_button, panel, tabs, Sheet};
 use crate::ui::widgets::sounds;
 use crate::ui::{Face, Fonts, Gui, Hint, Icon, Rect, Typeset};
 
@@ -178,10 +178,9 @@ fn show_demo(ui: &mut Ui<'_>, demo: &Demo, time: f32) -> i32 {
     let next = Rect::new(DEMO.right() - ARROW, DEMO.y(), ARROW, ARROW);
     let mut step = 0;
     for (rect, by, glyph) in [(previous, -1, Icon::Previous), (next, 1, Icon::Next)] {
-        if panel_button(ui, ("lesson", by), rect, "", (false, true)) {
+        if icon_button(ui, ("lesson", by), rect, (glyph, 30.0, paper::INK), true) {
             step = by;
         }
-        icon(ui.draw, glyph, rect.center(), 30.0, paper::INK);
     }
     let fonts = &mut ui.cx.fonts;
     let title = demo.title();

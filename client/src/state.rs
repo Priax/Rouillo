@@ -181,6 +181,9 @@ pub struct ProfileCore {
     pub info: Profile,
     pub history: crate::history::History,
     pub about_open: bool,
+    pub picture_menu: crate::profile_pictures::MenuState,
+    /// The picture shown in full.
+    pub enlarged: Option<crate::profile_pictures::Picture>,
     pub profile_slot: Option<Request>,
     /// Why a replay asked from the history did not come, or could not be kept.
     pub replay_status: Status,
@@ -191,6 +194,7 @@ pub struct ProfileData {
     pub core: ProfileCore,
     pub edit: Option<crate::profile_edit::EditForm>,
     pub account: Option<crate::account::AccountForm>,
+    pub uploads: crate::profile_pictures::Uploads,
 }
 
 const TOKEN_KEY: &str = "puyorust_token";
