@@ -51,7 +51,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Access to the private Aero repository
-        uses: webfactory/ssh-agent@v0.9.1
+        uses: webfactory/ssh-agent@v0.10.0
         with:
           ssh-private-key: ${{ secrets.AERO_DEPLOY_KEY }}
 
@@ -92,7 +92,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Access to the private Aero repository
-        uses: webfactory/ssh-agent@v0.9.1
+        uses: webfactory/ssh-agent@v0.10.0
         with:
           ssh-private-key: ${{ secrets.AERO_DEPLOY_KEY }}
       - uses: dtolnay/rust-toolchain@stable
@@ -108,7 +108,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Access to the private Aero repository
-        uses: webfactory/ssh-agent@v0.9.1
+        uses: webfactory/ssh-agent@v0.10.0
         with:
           ssh-private-key: ${{ secrets.AERO_DEPLOY_KEY }}
       - uses: dtolnay/rust-toolchain@stable
