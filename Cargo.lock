@@ -135,7 +135,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 [[package]]
 name = "aero"
 version = "0.1.0"
-source = "git+ssh://git@github.com/Priax/aero.git?rev=264445c43a970b4e6e2dda547e23c6c1a24d227d#264445c43a970b4e6e2dda547e23c6c1a24d227d"
+source = "git+ssh://git@github.com/Priax/aero.git?rev=9e306484a2b026feb9487640c94f56b4204e0511#9e306484a2b026feb9487640c94f56b4204e0511"
 dependencies = [
  "accesskit",
  "accesskit_winit",
@@ -171,7 +171,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3019c0b8d883a8a17df3129e417ef463c087807d245e8881a31d583dee1c0519"
 dependencies = [
  "cfg-if",
- "getrandom 0.3.4",
  "getrandom 0.4.3",
  "once_cell",
  "serde",
@@ -5506,7 +5505,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",
