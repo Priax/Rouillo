@@ -92,7 +92,6 @@ pub fn show_keep(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, state: &mut State) {
     let label = if offer.kept { "Replay gardé" } else { "Garder le replay" };
     let enabled = !offer.kept && offer.slot.is_none();
 
-    // As Puyo Puyo Tetris's « Save Replay », beside the game's end.
     if crate::ui::paper::panel_button(ui, "keep replay", rect, label, (false, enabled)) {
         offer.status = Status::Empty;
         offer.slot = Some(set_favorite(offer.id, true, auth.token.clone()));

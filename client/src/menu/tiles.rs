@@ -1,8 +1,3 @@
-//! The tile menus in the new look, after Puyo Puyo Tetris. The main menu has slanted tiles in two rows on the sheet,
-//! each with a halftone, a framed scene, a mascot puyo and its label. The play menu, a sub-menu, has four upright
-//! tiles in its own color, without mascots: the chosen one's mascot and name show bottom left instead. Both describe
-//! the chosen tile in a dashed box below them.
-
 use aero::draw::Draw;
 use aero::geom::Color;
 use aero::input::KeyCode;
@@ -148,14 +143,14 @@ fn play_tiles() -> Vec<Tile> {
 
 fn description(item: MenuItem) -> &'static str {
     match item {
-        MenuItem::Solo => "Contre un ou plusieurs adversaires de l'ordinateur, au rythme que vous choisissez.",
-        MenuItem::Ranked => "Une partie notée contre un joueur de votre niveau.",
+        MenuItem::Solo => "Contre un ou plusieurs CPU, jouez à votre rythme.",
+        MenuItem::Ranked => "Une partie classée contre un joueur de votre niveau.",
         MenuItem::Multiplayer => "Créez un salon ou rejoignez celui d'un ami.",
-        MenuItem::Puyo99 => "Tous contre tous: le dernier plateau debout gagne.",
+        MenuItem::Puyo99 => "Un contre tous: le dernier plateau debout gagne.",
         MenuItem::Play => "Solo contre l'ordinateur, parties classées, multijoueur et Puyo 99.",
         MenuItem::Leaderboard => "Le classement mondial, et celui de vos amis.",
         MenuItem::Settings => "Le son, l'affichage, les touches et le compte.",
-        MenuItem::Friends => "Vos amis en ligne, leurs demandes et vos invitations.",
+        MenuItem::Friends => "Vos amis en ligne.",
         _ => "Les règles, les chaînes et les touches.",
     }
 }
@@ -230,6 +225,7 @@ pub fn play_foot(ui: &mut Ui<'_>, gui: &Gui, sheet: &Sheet) -> Option<MenuItem> 
     }
 }
 
+/// TODO when the tiles appear, it lags, find out why
 /// Shows the tiles of `menu` on `sheet`, already pushed. Returns the item chosen.
 pub fn show(
     ui: &mut Ui<'_>,
@@ -244,10 +240,8 @@ pub fn show(
         Menu::Main => &mut gui.tiles,
         Menu::Play => &mut gui.play_tiles,
     };
-    // As in Puyo Puyo Tetris, the whole menu turns with the sheet, parallel to the header's bottom edge.
     ui.draw.push_transform(sheet.tilt());
     let ids: Vec<_> = tiles.iter().map(|t| ui.id(("tile", t.item.label()))).collect();
-    // Coming back to the menu gives the chosen tile the keys.
     if state.seen.is_none_or(|seen| now - seen > 0.25) {
         state.selected = state.selected.min(tiles.len() - 1);
         ui.focus(ids[state.selected]);
@@ -302,8 +296,8 @@ pub fn show(
     let (draw, fonts) = (&mut *ui.draw, &mut ui.cx.fonts);
     let since = sheet.since();
     let blink = 0.5 - 0.5 * (std::f64::consts::TAU * now / 0.8).cos() as f32;
+
     for (i, tile) in tiles.iter().enumerate() {
-        // The tiles pop in one after the other as the screen comes in.
         let pop = ease((since - 0.15 - i as f32 * 0.07) / 0.42, (0.3, 1.5), (0.5, 1.0));
         draw.push_alpha(pop.clamp(0.0, 1.0));
         draw.push_transform(about(tile.rect.center(), Affine2::from_scale(Vec2::splat(0.6 + 0.4 * pop))));
@@ -318,7 +312,7 @@ pub fn show(
         Menu::Main => crate::ui::paper::dashed_box(draw, fonts, Rect::new(273.5, 392.0, 646.5, 78.0), text, age),
         Menu::Play => {
             picked(draw, fonts, &tiles[selected], age);
-            crate::ui::paper::dashed_box(draw, fonts, Rect::new(264.0, 400.0, 656.0, 76.0), text, age);
+            crate::ui::paper::dashed_box(draw, fonts, Rect::new(320.0, 400.0, 600.0, 76.0), text, age);
         }
     }
     draw.pop_transform();

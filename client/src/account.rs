@@ -10,7 +10,6 @@ use crate::ui::paper::{self as sheet_paper, modal_frame, panel_button, Sheet};
 use crate::ui::{widgets, Face, Rect, Status, Typeset};
 
 const MIN_PASSWORD: usize = 8;
-/// The modal, in the kit's units: its width, where its body starts under the title, and its rows.
 const WIDTH: f32 = 520.0;
 const PAD: f32 = 24.0;
 const TOP: f32 = 80.0;
@@ -179,7 +178,6 @@ impl AccountForm {
     }
 }
 
-/// The modal for `page`, in the kit's units: as tall as what it holds, in the middle of the sheet.
 fn modal_rect(page: Page, fields: usize) -> Rect {
     let body = match page {
         Page::Choose => Choice::ALL.len() as f32 * CHOICE_STEP + 30.0,
@@ -221,7 +219,6 @@ pub fn update(tick: &Tick, form: &mut AccountForm) -> Outcome {
     Outcome::Stay
 }
 
-/// Shows the form in the kit's modal over `sheet`: the choices, or a page's fields and buttons.
 pub fn show(ui: &mut Ui<'_>, sheet: &Sheet, form: &mut AccountForm, token: Option<String>) -> Outcome {
     let labels = form.labels();
     let modal = modal_rect(form.page, labels.len());

@@ -13,7 +13,6 @@ use crate::ui::widgets::sounds;
 use crate::ui::{rows, Face, Fonts, Rect, Typeset};
 use crate::{config, theme};
 
-/// The kit's modal, in its units, and the room its title and its button take.
 const MODAL: Rect = Rect::new(250.0, 46.0, 460.0, 448.0);
 const TITLE_H: f32 = 64.0;
 const FOOTER_H: f32 = 72.0;
@@ -24,7 +23,6 @@ const Y_LABEL: f32 = 40.0;
 const X_LABEL: f32 = 30.0;
 const TOP: f32 = 14.0;
 const ARROW_ROOM: f32 = 10.0;
-/// How far, in cells, each axis runs past the largest board.
 const OVERHANG: f32 = 0.6;
 const TICK: f32 = 4.0;
 
@@ -142,7 +140,6 @@ pub fn update_keys(tick: &Tick, editable: bool) -> Option<Action> {
     Some(Action::Adjust(vec![(setting, dir)]))
 }
 
-/// The dialog as the kit's modal over `sheet`, in its units, and what its buttons ask.
 pub fn show(ui: &mut aero::ui::Ui<'_>, sheet: &Sheet, rules: &Rules, editable: bool) -> Option<Action> {
     let layout = Layout::new();
     ui.modal(|ui| {

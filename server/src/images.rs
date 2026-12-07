@@ -9,8 +9,8 @@ const MAX_SIDE: u32 = 6000;
 const MAX_DECODED: u64 = 128 * 1024 * 1024;
 
 pub const AVATAR_SIDE: u32 = 256;
-pub const BANNER_W: u32 = 1500;
-pub const BANNER_H: u32 = 300;
+pub const BANNER_W: u32 = 3000;
+pub const BANNER_H: u32 = 600;
 const BANNER_QUALITY: u8 = 85;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

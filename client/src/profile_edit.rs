@@ -9,7 +9,6 @@ use crate::ui::paper::{self as sheet_paper, modal_frame, panel_button, Sheet};
 use crate::ui::{widgets, Face, Rect, Status, Typeset};
 
 const BIO_LINES: usize = 4;
-/// The modal, in the kit's units, and what it holds.
 const MODAL: Rect = Rect::new(120.0, 68.0, 720.0, 394.0);
 const PAD: f32 = 24.0;
 const BUTTONS_Y: f32 = MODAL.bottom() - PAD - 44.0;
@@ -133,7 +132,7 @@ pub fn update(tick: &Tick, profile: &mut ProfileData) {
     }
 }
 
-/// Shows the form in the kit's modal over `sheet`: the fields and the buttons to save or cancel.
+/// Shows the form over `sheet`: the fields and the buttons to save or cancel.
 pub fn show(ui: &mut Ui<'_>, sheet: &Sheet, token: Option<String>, profile: &mut ProfileData) {
     let Some(form) = profile.edit.as_mut() else { return };
     let saving = form.pending.is_some();
@@ -161,7 +160,6 @@ pub fn show(ui: &mut Ui<'_>, sheet: &Sheet, token: Option<String>, profile: &mut
         if typed.response.focused {
             form.focused = which;
         }
-        // Enter in the bio starts a line; in the music it saves.
         submitted |= typed.submitted && which == EditField::Music;
     }
 

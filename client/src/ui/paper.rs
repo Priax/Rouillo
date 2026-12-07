@@ -1,12 +1,8 @@
-//! The frame of the screens in the new look, from the Rouillo UI kit: a grid canvas, a slanted header band, a white
-//! sheet turned a little, and a dark band of key hints at the bottom right. Such a screen is laid out on the kit's
-//! 960 × 540 screen, zoomed to fit the view; the bands reach the view's edges.
-
 use aero::draw::Draw;
 use aero::edit::{EditResponse, TextField};
 use aero::geom::{Color, Gradient};
 use aero::math::{vec2, Affine2, Mat2, Vec2};
-use aero::path::{Cap, PathBuilder, Stroke};
+use aero::path::{Cap, Stroke};
 use aero::ui::{Role, Ui};
 use aero::widgets::control;
 use shared::PuyoType;
@@ -16,17 +12,17 @@ use super::widgets::sounds;
 use super::{Face, Fonts, Rect, Stage, Typeset, View};
 use crate::theme::paper::{self, Hue};
 
-/// The kit's screen, in its own units.
 pub const KIT: Vec2 = Vec2::new(960.0, 540.0);
-/// The canvas grid's step, in view units.
 const GRID: f32 = 40.0;
-/// The halftone over colored surfaces: dots of this radius, this far apart.
 const DOT: f32 = 1.9;
 const DOT_STEP: f32 = 9.0;
+const TILT: f32 = -2.0;
+const SLANT: f32 = -12.0;
+const LINE: f32 = 22.0;
+const SIZE: f32 = 52.0;
+const MODE_SIZE: f32 = 30.0;
 
 impl Stage {
-    /// The canvas a screen in the new look draws on: the grid, then the screen's content, which fades and slides in
-    /// while a transition runs.
     pub fn paper_canvas<'a, 'u>(&self, ui: &'a mut Ui<'u>) -> ScreenCanvas<'a, 'u> {
         ui.cx.request_redraw();
         let (w, h) = self.view().size();
@@ -35,7 +31,6 @@ impl Stage {
     }
 }
 
-/// Draws the canvas: a grid, shaded toward the bottom right.
 pub fn backdrop(draw: &mut Draw, ww: f32, wh: f32) {
     let screen = Rect::new(0.0, 0.0, ww, wh);
     draw.rect(screen).color(paper::CANVAS);
@@ -45,8 +40,8 @@ pub fn backdrop(draw: &mut Draw, ww: f32, wh: f32) {
     for i in 1..=(wh / GRID) as usize {
         draw.rect(Rect::new(0.0, i as f32 * GRID - 1.0, ww, 1.0)).color(paper::CANVAS_LINE);
     }
-    // As CSS's linear-gradient(115deg, transparent 55%, ink at 7%): along a line at 115° from the top, as long as
-    // the screen's extent along it.
+    // As CSS's linear-gradient(115deg, transparent 55%, ink at 7%)
+    // along a line at 115° from the top
     let angle = 115f32.to_radians();
     let along = Vec2::new(angle.sin(), -angle.cos());
     let length = ww * along.x.abs() + wh * along.y.abs();
@@ -88,7 +83,7 @@ fn inside(corners: &[Vec2], p: Vec2) -> bool {
 }
 
 /// Draws the halftone over the convex polygon `corners`: white dots on a grid starting at `origin`, kept where their
-/// center is inside. One path, so its coverage is kept while the polygon stays put.
+/// center is inside.
 pub fn halftone(draw: &mut Draw, corners: &[Vec2], origin: Vec2) {
     halftone_alpha(draw, corners, origin, 0.22);
 }
@@ -98,32 +93,18 @@ pub fn halftone_alpha(draw: &mut Draw, corners: &[Vec2], origin: Vec2, alpha: f3
     let Some(&first) = corners.first() else { return };
     let (min, max) = corners.iter().fold((first, first), |(lo, hi), &p| (lo.min(p), hi.max(p)));
     let start = origin + ((min - origin) / DOT_STEP).floor() * DOT_STEP + DOT_STEP / 2.0;
-    draw.path(|path| {
-        let mut y = start.y;
-        while y < max.y {
-            let mut x = start.x;
-            while x < max.x {
-                if inside(corners, vec2(x, y)) {
-                    disc(path, vec2(x, y), DOT);
-                }
-                x += DOT_STEP;
+    let white = Color::WHITE.with_alpha(alpha);
+    let mut y = start.y;
+    while y < max.y {
+        let mut x = start.x;
+        while x < max.x {
+            if inside(corners, vec2(x, y)) {
+                draw.circle(vec2(x, y), DOT).color(white);
             }
-            y += DOT_STEP;
+            x += DOT_STEP;
         }
-    })
-    .color(Color::WHITE.with_alpha(alpha));
-}
-
-/// Adds a circle to `path`, as four cubic curves.
-fn disc(path: &mut PathBuilder, center: Vec2, r: f32) {
-    let k = 0.5523 * r;
-    let at = |x: f32, y: f32| center + vec2(x, y);
-    path.move_to(at(r, 0.0))
-        .cubic_to(at(r, k), at(k, r), at(0.0, r))
-        .cubic_to(at(-k, r), at(-r, k), at(-r, 0.0))
-        .cubic_to(at(-r, -k), at(-k, -r), at(0.0, -r))
-        .cubic_to(at(k, -r), at(r, -k), at(r, 0.0))
-        .close();
+        y += DOT_STEP;
+    }
 }
 
 /// A key the screen answers to, shown in the bottom band: the key's name on a white cap, then what it does.
@@ -184,10 +165,8 @@ impl Sheet {
     }
 
     /// Draws the header band at the top left, in `hue`, with `title` in its bottom right corner, and `mode` in a
-    /// smaller box right of it on the screens of a mode, as in Puyo Puyo Tetris. It slides in as the screen comes in.
+    /// smaller box right of it on the screens.
     pub fn head(&self, draw: &mut Draw, fonts: &mut Fonts, (title, mode): (&str, Option<&str>), hue: Hue) {
-        const SIZE: f32 = 52.0;
-        const MODE_SIZE: f32 = 30.0;
         let text_w = fonts.width(Face::Rounded, title, SIZE);
         let width = (KIT.x * 0.52).max(92.0 + text_w + 110.0);
         // The band's box before its transform, from the kit's CSS: left -40, top -30, 128 high, turned and slanted
@@ -203,7 +182,6 @@ impl Sheet {
         draw.rect(moved(rect, vec2(4.0, 4.0))).color(paper::INK);
         draw.rect(rect).color(hue.base);
         halftone(draw, &rect.corners(), rect.min);
-        // The title sits in the band's bottom right corner, its letters slanted back upright about their middle.
         let text = Rect::new(rect.right() - 40.0 - text_w, bottom - 10.0 - SIZE, text_w, SIZE);
         draw.push_transform(about(text.center(), skew_x(20f32.to_radians())));
         fonts.write(draw, Face::Rounded, title).position(text.x(), text.y()).size(SIZE).outlined(hue.shade);
@@ -225,8 +203,6 @@ impl Sheet {
     pub fn paper(&self, draw: &mut Draw) {
         let sheet = Rect::new(-20.0, 74.0, 1000.0, self.body);
         draw.push_transform(self.tilt());
-        // Darker and thicker than the kit's shadow, as the sheet's edge in Puyo Puyo Tetris. Black, so it still shows
-        // on the ink of the key band.
         draw.rect(moved(sheet, vec2(0.0, 8.0))).color(Color::BLACK.with_alpha(0.4));
         draw.rect(sheet).color(paper::PAPER);
         draw.pop_transform();
@@ -254,7 +230,6 @@ impl Sheet {
         halftone_alpha(draw, &rect.corners(), rect.min, 0.35);
         let edge = crate::theme::mix(Color::WHITE, paper::ACCENT, raised);
         draw.rect(Rect { min: rect.min + 1.5, max: rect.max - 1.5 }).radius(6.5).stroke(edge, 3.0);
-        // The kit's 100 unit icon, in the 50 inside the border, with a hard shadow.
         let icon = rect.min + 3.0;
         for (offset, color) in [(Vec2::splat(2.0), paper::BLUE.shade), (Vec2::ZERO, Color::WHITE)] {
             draw.push_transform(Affine2::from_scale_angle_translation(Vec2::splat(0.5), 0.0, icon + offset));
@@ -272,7 +247,6 @@ impl Sheet {
     }
 
     /// Draws the dark band at the bottom right with `hints`, right to left from the last. Returns the one clicked.
-    ///
     /// Comes before [`Sheet::paper`], which overlaps the band's top as in the kit.
     pub fn foot(&self, ui: &mut Ui<'_>, hints: &[Hint<'_>]) -> Option<usize> {
         let slope = 20f32.to_radians().tan();
@@ -335,13 +309,6 @@ pub fn hint_caps(ui: &mut Ui<'_>, (mut end, middle): (f32, f32), hints: &[Hint<'
     clicked
 }
 
-/// The turn of the header band, the sheet and the menus on it, in degrees: the kit turns the sheet by -1.4 and
-/// stands its content back up, but in Puyo Puyo Tetris they all share one slope.
-const TILT: f32 = -2.0;
-
-/// The slant of buttons and tabs.
-const SLANT: f32 = -12.0;
-
 /// Draws `rect` slanted as the kit's buttons, about its middle.
 fn slanted(draw: &mut Draw, rect: Rect, color: Color) {
     draw.push_transform(about(rect.center(), skew_x(SLANT.to_radians())));
@@ -361,9 +328,7 @@ fn border(draw: &mut Draw, rect: Rect, color: Color, slant: bool) {
     }
 }
 
-/// A button in the new look: a slanted paper plate, edged in ink with a solid ink shadow, that rises under the pointer
-/// and the focus. The `primary` one, a single one per screen, is the accent with a halftone. Returns whether it was
-/// clicked.
+/// returns true if clicked
 pub fn button(
     ui: &mut Ui<'_>,
     key: impl std::hash::Hash,
@@ -461,17 +426,13 @@ pub fn icon(draw: &mut Draw, icon: super::Icon, center: Vec2, size: f32, color: 
 /// Draws `text` in the dashed box `rect`, slanted, as the kit's descriptions. The text slides in when it changes,
 /// `age` seconds ago.
 pub fn dashed_box(draw: &mut Draw, fonts: &mut Fonts, rect: Rect, (text, color): (&str, Color), age: f64) {
-    const LINE: f32 = 22.0;
     draw.push_transform(about(rect.center(), skew_x(-10f32.to_radians())));
-    // The border is 2 wide, inside the box.
     let border = Rect { min: rect.min + 1.0, max: rect.max - 1.0 };
     draw.polygon(&border.corners()).stroke_with(paper::INK_3, Stroke::new(2.0).cap(Cap::Butt).dashes(6.0, 4.0));
     let k = ((age / 0.25) as f32).clamp(0.0, 1.0);
     let at = vec2(rect.x() + 26.0 - 8.0 * (1.0 - k), rect.y() + 14.0);
-    // The text stands back up about its own line, so it sits a little right of the slanted box's left edge.
     draw.push_transform(about(vec2(at.x, at.y + LINE / 2.0), skew_x(10f32.to_radians())));
     draw.push_alpha(k);
-    // The kit pads the text 26 on the left and 24 on the right; a longer text goes on to a second line.
     let style = super::faces().style(Face::Text, 22.0).line_height(LINE / 22.0).max_width(rect.w() - 50.0);
     let laid = fonts.layout(text, &style);
     draw.text_colored(fonts, &laid, at, color);
@@ -480,8 +441,6 @@ pub fn dashed_box(draw: &mut Draw, fonts: &mut Fonts, rect: Rect, (text, color):
     draw.pop_transform();
 }
 
-/// A tab in the new look: a slanted plate, filled with ink and underlined with the accent when chosen. Returns whether
-/// it was clicked.
 pub fn tab(ui: &mut Ui<'_>, rect: Rect, text: &str, selected: bool) -> bool {
     let (response, visual) = control(ui, ("tab", text), rect, true, Role::Tab, text);
     let clicked = sounds(response).clicked;
@@ -499,7 +458,6 @@ pub fn tab(ui: &mut Ui<'_>, rect: Rect, text: &str, selected: bool) -> bool {
     clicked
 }
 
-/// Draws a player's picture `size` wide in an ink ring, or without one a puyo of a color that `name` picks.
 pub fn portrait(draw: &mut Draw, center: Vec2, size: f32, (name, picture): (&str, Option<&aero::image::Image>)) {
     const KINDS: [PuyoType; 5] = [PuyoType::Red, PuyoType::Green, PuyoType::Blue, PuyoType::Yellow, PuyoType::Purple];
     let rect = Rect::new(center.x - size / 2.0, center.y - size / 2.0, size, size);
@@ -514,14 +472,11 @@ pub fn portrait(draw: &mut Draw, center: Vec2, size: f32, (name, picture): (&str
     crate::sprites::single(draw, &crate::sprites::Puyo::new(kind, center.into(), size * 0.44));
 }
 
-/// Draws a paper disc of `radius` in an ink ring 3 wide, to hold a [`portrait`].
 pub fn round_frame(draw: &mut Draw, center: Vec2, radius: f32) {
     draw.circle(center, radius).color(paper::INK);
     draw.circle(center, radius - 3.0).color(paper::PAPER);
 }
 
-/// Shows the kit's tabs from `origin`, each slanted 12 degrees, the `selected` one in ink over an accent rule.
-/// Returns the tab clicked.
 pub fn tabs(ui: &mut Ui<'_>, key: &str, origin: Vec2, labels: &[&str], selected: usize) -> Option<usize> {
     const SIZE: f32 = 20.0;
     const H: f32 = 44.0;
@@ -553,8 +508,6 @@ pub fn tabs(ui: &mut Ui<'_>, key: &str, origin: Vec2, labels: &[&str], selected:
     clicked
 }
 
-/// A text field in the new look: paper edged in ink, upright since it is read and written in, ringed with the accent
-/// while it has the keyboard. A field taller than a line starts its text at the top.
 pub fn field(
     ui: &mut Ui<'_>,
     key: impl std::hash::Hash + Copy,
@@ -597,7 +550,6 @@ fn mix_color(a: Color, b: Color, t: f32) -> Color {
 pub fn ease(t: f32, a: (f32, f32), b: (f32, f32)) -> f32 {
     let t = t.clamp(0.0, 1.0);
     let bezier = |p: f32, q: f32, s: f32| 3.0 * p * s * (1.0 - s).powi(2) + 3.0 * q * s * s * (1.0 - s) + s.powi(3);
-    // The curve's x grows with s: find the s at which it reaches t.
     let (mut lo, mut hi) = (0.0, 1.0);
     for _ in 0..24 {
         let mid = (lo + hi) / 2.0;
@@ -633,8 +585,6 @@ pub fn watchers(draw: &mut Draw, fonts: &mut Fonts, (end, middle): (f32, f32), c
     eye_x - eye_w / 2.0
 }
 
-/// Draws the kit's modal in `rect` over the scrim that dims `sheet`: a panel with `title` and a close button in its
-/// top right corner. Returns whether the close button was clicked.
 pub fn modal_frame(ui: &mut Ui<'_>, sheet: &Sheet, rect: Rect, title: &str) -> bool {
     let close = Rect::new(rect.right() - 62.0, rect.y() + 14.0, 40.0, 40.0);
     ui.draw.rect(sheet.reach()).color(paper::INK.with_alpha(0.55));
@@ -646,7 +596,7 @@ pub fn modal_frame(ui: &mut Ui<'_>, sheet: &Sheet, rect: Rect, title: &str) -> b
     clicked
 }
 
-/// The kit's close icon, from its 100 unit drawing shown at 62 % of the 40 button: two ink strokes.
+/// The close icon, scaled 62 % of the 40 button: two ink strokes.
 pub fn close_icon(draw: &mut Draw, center: Vec2) {
     let scale = 0.62 * 40.0 / 100.0;
     let arm = 14.4 * scale;

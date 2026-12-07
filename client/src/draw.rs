@@ -25,7 +25,6 @@ const LABEL_H: f32 = 42.0;
 const STAT_GAP: f32 = 18.0;
 const RADIUS: f32 = config::CELL_SIZE * 0.5;
 const HEADER_H: f32 = config::CELL_SIZE + TRAY_H + 30.0;
-/// Under a board: its score, then its name on a slanted bar.
 const FOOTER_H: f32 = SCORE_H + NAME_BAR_H + 26.0;
 const SCORE_H: f32 = 44.0;
 const NAME_BAR_H: f32 = 46.0;
@@ -37,17 +36,16 @@ const ARENA_TOP: f32 = 64.0;
 const THUMB_GAP: f32 = 14.0;
 const THUMB_LABEL: f32 = 26.0;
 const THUMB_MAX_SCALE: f32 = 0.6;
-/// Under this radius on screen, in logical pixels, a puyo is drawn as a disc:
-/// its face and outline would take a pixel or two.
 const DOTS_BELOW: f32 = 5.0;
-/// The smallest a small board's name is written at.
 const THUMB_NAME_MIN: f32 = 11.0;
 const STRATEGY_H: f32 = 40.0;
 const STRATEGY_GAP: f32 = 8.0;
 const DUEL_GAP: f32 = 24.0;
 const FALL_STEPS_PER_CELL: f32 = config::CELL_PX as f32;
 
-/// The ways to pick a target, in the order the strategy key goes through them.
+const STAR: f32 = 40.0;
+const STEP: f32 = 22.0;
+
 pub const STRATEGIES: [&str; 4] = ["Hasard", "Riposte", "Achever", "Manuel"];
 
 pub const fn strategy_index(targeting: Targeting) -> usize {
@@ -477,7 +475,6 @@ fn draw_boards(
         Hud::Solo { watching: true, .. } => session.name_of(session.my_slot),
         _ => "Vous",
     };
-    // The player in blue and the rival in red, as the first two players of Puyo Puyo Tetris.
     let header = Header { name: mine, hue: paper::BLUE, nuisance: session.my_nuisance() };
     let mut stats = Vec::new();
     if let Hud::Solo { records: true, best, .. } = hud {
@@ -704,8 +701,8 @@ fn scaled(draw: &mut Draw, screen: Rect, scale: f32, f: impl FnOnce(&mut Draw, R
     draw.pop_transform();
 }
 
-/// Draws the nuisance tray over the board, then under it the score and the name on a slanted bar, as Puyo Puyo
-/// Tetris. Nuisance that has landed falls on the next lock, so the tray blinks.
+/// Draws the nuisance tray over the board, then under it the score and the name on a slanted bar
+/// Nuisance that has landed falls on the next lock, so the tray blinks.
 fn draw_header(draw: &mut Draw, fonts: &mut Fonts, header: Header, board: &Board, area: Rect, time: f32) {
     let Header { name, hue, nuisance } = header;
     let frame = framed(area);
@@ -781,12 +778,7 @@ fn draw_sidebar(
     }
 }
 
-/// The rounds won in a series, as Puyo Puyo Tetris's plate: a star per round to win on each side, filled in the
-/// player's color for each one won.
 fn draw_wins(draw: &mut Draw, fonts: &mut Fonts, rect: Rect, wins: [u8; 2]) {
-    // The icons' size draws a star about 17 wide; 22 apart, three fit on each side.
-    const STAR: f32 = 40.0;
-    const STEP: f32 = 22.0;
     let to_win = usize::from(config::RANKED_WINS);
     panel(draw, rect);
     let band = Rect::new(rect.x(), rect.y(), rect.w(), 34.0);
@@ -832,7 +824,7 @@ fn draw_lock_meter(draw: &mut Draw, me: &Board, area: Rect) {
     draw.rect(Rect::new(area.x(), area.y() + area.h() + 3.0, area.w() * ratio, 4.0)).radius(2.0).color(color);
 }
 
-/// Writes a word of the game, as Puyo Puyo Tetris's: rounded, filled with `color`, outlined in ink.
+/// Writes a word of the game, filled with `color`, outlined in ink.
 fn shadowed(draw: &mut Draw, fonts: &mut Fonts, text: &str, (x, y): (f32, f32), size: f32, color: Color) {
     let ink = paper::INK.with_alpha(color.a);
     fonts.write(draw, Face::Rounded, text).center(x, y).size(size).color(color).outlined(ink);
@@ -883,7 +875,6 @@ fn draw_overlay(draw: &mut Draw, fonts: &mut Fonts, overlay: &Overlay, layout: &
             shadowed(draw, fonts, &title, (cx, cy - 20.0), 72.0, win);
         }
         Overlay::GameOver { i_lost, draw: tie } => {
-            // In a duel each board says how it went, as in Puyo Puyo Tetris; the middle keeps the way on.
             if layout.duel && !*tie && !matches!(hud, Hud::Solo { new_best: true, .. }) {
                 let (mine, theirs) = if *i_lost {
                     (("Perdu…", loss), ("Gagné !", win))
@@ -1001,7 +992,6 @@ fn draw_exit_buttons(
         Hud::Online(role) => ("Quitter le salon", "Retour au salon", role.is_host),
     };
     let (first, second) = exit_rows(gui.stage.view(), span);
-    // The way on is the main button, as Puyo Puyo Tetris's « Continue »; without one, the way out is.
     let went_back = has_back && crate::ui::paper::button(ui, "game-back", first, back, (true, true));
     let leave_row = if has_back { second } else { first };
     let left = crate::ui::paper::button(ui, "game-leave", leave_row, leave, (!has_back, true));

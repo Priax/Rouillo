@@ -32,7 +32,6 @@ pub struct Chat {
 }
 
 const FIELD: &str = "chat";
-/// What the open in-game field tells.
 const KEYS: &str = "Entrée pour envoyer, Échap pour fermer";
 
 impl Chat {
@@ -106,8 +105,8 @@ impl Chat {
         }
     }
 
-    /// The lobby's chat in the new look, in `area` of the kit's units: the conversation above the field, the
-    /// messages of spectators in a lighter ink. Returns the message to send.
+    /// The lobby's chat in the new look, in `area`
+    /// Returns the message to send.
     pub fn show_paper(&mut self, ui: &mut aero::ui::Ui<'_>, area: Rect) -> Option<String> {
         const SIZE: f32 = 18.0;
         let field_rect = area.bottom_strip(INPUT_H);
@@ -137,8 +136,8 @@ impl Chat {
         (!text.is_empty()).then_some(text)
     }
 
-    /// The in-game chat: recent messages that fade, and the field once open; a click on it opens it. Returns the
-    /// message to send.
+    /// The in-game chat: recent messages that fade, and the field once open; a click on it opens it.
+    /// Returns the message to send.
     pub fn show_overlay(
         &mut self,
         ui: &mut aero::ui::Ui<'_>,

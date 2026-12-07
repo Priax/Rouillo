@@ -140,7 +140,7 @@ impl Uploads {
 pub fn show_enlarged(ui: &mut Ui<'_>, sheet: &Sheet, picture: Picture, image: Option<&Image>) -> bool {
     let (rect, shown) = match picture {
         Picture::Avatar => (Rect::new(290.0, 70.0, 380.0, 410.0), vec2(300.0, 300.0)),
-        // Banners are 1500 × 300.
+        // Banners are 3000 × 600.
         Picture::Banner => (Rect::new(40.0, 150.0, 880.0, 260.0), vec2(830.0, 166.0)),
     };
     let closed = modal_frame(ui, sheet, rect, picture.name());

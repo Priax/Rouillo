@@ -86,6 +86,7 @@ pub fn start(config: Config, cmd_tx: mpsc::Sender<Command>, pool: db::DbPool, co
             (Arc::new(Fixed(Arc::new(key))), Some(hash))
         }
     };
+    #[expect(deprecated, reason = "ring lacks post-quantum key exchange, which the game does not need")]
     let mut tls = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
         .with_protocol_versions(&[&rustls::version::TLS13])
         .expect("TLS 1.3")

@@ -9,7 +9,6 @@ use crate::ui::paper::{self, Sheet};
 use crate::ui::rows::{self, Value};
 use crate::ui::Rect;
 
-/// The kit's modal, in its units, its rows and the button that removes the CPU.
 const MODAL: Rect = Rect::new(260.0, 96.0, 440.0, 330.0);
 const ROWS_TOP: f32 = 166.0;
 const ROW_H: f32 = 50.0;
@@ -87,7 +86,8 @@ impl CpuSeat {
     }
 }
 
-/// What the keys do to the editor: Escape closes it, Up and Down move the band over `row`, Left and Right step it.
+/// What the keys do to the editor
+/// Escape closes it, Up and Down move the band over `row`, Left and Right step it.
 pub fn update_keys(tick: &Tick, seat: CpuSeat, row: &mut usize) -> Option<Action> {
     if tick.back() {
         return Some(Action::Close);
@@ -107,7 +107,6 @@ pub fn update_keys(tick: &Tick, seat: CpuSeat, row: &mut usize) -> Option<Action
     Some(Action::Send(seat.step(row, dir)))
 }
 
-/// The editor as the kit's modal over `sheet`, in its units, and what its buttons ask.
 pub fn show(ui: &mut aero::ui::Ui<'_>, sheet: &Sheet, seat: CpuSeat, row: &mut usize) -> Option<Action> {
     ui.modal(|ui| {
         let mut action = paper::modal_frame(ui, sheet, MODAL, "CPU").then_some(Action::Close);

@@ -15,6 +15,11 @@ use crate::ui::Status;
 
 pub const MAX_PASSWORD_CHARS: usize = 64;
 
+const TOKEN_KEY: &str = "puyorust_token";
+const BEST_SCORE_KEY: &str = "rouillo_solo_best";
+const PLAYER_ID_KEY: &str = "puyorust_player_id";
+const TURN_FRAMES: f32 = 7.0;
+
 /// A screen, with what it holds for as long as it lasts.
 pub enum Screen {
     Title,
@@ -22,7 +27,6 @@ pub enum Screen {
     Menu,
     PlayMenu,
     Settings,
-    /// Multiplayer's question over the play menu: create a room or join one.
     MultiChoice,
     RoomBrowser,
     CreateRoom,
@@ -196,10 +200,6 @@ pub struct ProfileData {
     pub account: Option<crate::account::AccountForm>,
     pub uploads: crate::profile_pictures::Uploads,
 }
-
-const TOKEN_KEY: &str = "puyorust_token";
-const BEST_SCORE_KEY: &str = "rouillo_solo_best";
-const PLAYER_ID_KEY: &str = "puyorust_player_id";
 
 pub fn load_stored_token() -> Option<String> {
     storage::get(TOKEN_KEY)
@@ -540,8 +540,6 @@ pub struct TurnAnim {
     piece_id: u32,
     shown: f32,
 }
-
-const TURN_FRAMES: f32 = 7.0;
 
 impl TurnAnim {
     pub fn update(&mut self, piece_id: u32, rotation: Rotation, dt: f32) {

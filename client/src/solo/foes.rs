@@ -1,9 +1,3 @@
-//! The first step of a solo game: choosing the opponents, after Puyo Fever's character select. The two sides face
-//! each other at the top; below, a grid of round portraits, rows of 5, 6 and 6, each shifted half a portrait.
-//!
-//! The kit picks one opponent. Here Space or a click adds the one under the cursor, up to three, and Enter goes on
-//! with them, or with the one under the cursor when none was added, as in the kit.
-
 use aero::draw::Draw;
 use aero::geom::Color;
 use aero::input::KeyCode;
@@ -23,19 +17,16 @@ use crate::tick::Tick;
 use crate::ui::widgets::sounds;
 use crate::ui::{Face, Fonts, Gui, Rect, Typeset};
 
-/// The kit's page, in its units: the card's 900 and its padding.
 const PAGE: Vec2 = Vec2::new(936.0, 658.0);
 const TOP: Rect = Rect::new(18.0, 18.0, 900.0, 236.0);
 const PANEL: Rect = Rect::new(18.0, 268.0, 900.0, 250.0);
 const CAPTION: Rect = Rect::new(18.0, 532.0, 900.0, 54.0);
-/// The middle of the portraits' rows.
 const GRID_X: f32 = 468.0;
 const GRID_TOP: f32 = 298.0;
 const CELL: f32 = 76.0;
 const STEP: f32 = 74.0;
 const RISE: f32 = 64.0;
 const FOOT_Y: f32 = 600.0;
-/// Hints and tags are 13 pixels; the faces' sizes span more than their em.
 const KEY_SIZE: f32 = 15.7;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,7 +37,6 @@ enum Slot {
     Locked,
 }
 
-/// Puyo Fever's grid, from the kit: the last row is split in two.
 const SLOTS: [&[Option<Slot>]; 3] = {
     use Slot::{Character as C, Locked as L, Random as R};
     use Style::{AllClear, Architect, Balanced, Builder, Counter, Harasser};
@@ -429,8 +419,6 @@ fn arched(b: &mut PathBuilder, rect: Rect, arch: f32, corner: f32) {
     b.close();
 }
 
-/// One round portrait. Under the cursor it grows, goes white and ringed with the accent, and keeps its colors; the
-/// others are tinted green, as Puyo Fever greys out who is not chosen. An opponent already added carries its number.
 fn portrait(draw: &mut Draw, fonts: &mut Fonts, (slot, center): (Slot, Vec2), aimed: bool, tag_text: Option<String>) {
     let scale = if aimed { 1.12 } else { 1.0 };
     draw.push_transform(crate::ui::paper::about(center, Affine2::from_scale(Vec2::splat(scale))));
@@ -446,7 +434,6 @@ fn portrait(draw: &mut Draw, fonts: &mut Fonts, (slot, center): (Slot, Vec2), ai
     };
     draw.circle(center, radius).color(edge);
     draw.circle(center, radius - 4.0).color(face);
-    // The kit's 64 unit drawing in 62 pixels: a puyo of 24 at (32, 34).
     let at = center + vec2(0.0, 2.0 * 62.0 / 64.0);
     let r = 24.0 * 62.0 / 64.0;
     match slot {
@@ -507,8 +494,6 @@ fn tag(draw: &mut Draw, fonts: &mut Fonts, top: Vec2, text: &str) {
     fonts.write(draw, Face::Rounded, text).center(top.x, rect.center().y).size(KEY_SIZE).color(Color::WHITE);
 }
 
-/// One of Puyo Fever's round buttons at the foot: Annuler on the left, Valider on the right, Jouer seul between them.
-/// Returns whether it was clicked.
 fn fever_button(ui: &mut Ui<'_>, index: usize, (label, key, primary): (&str, &str, bool)) -> bool {
     const TEXT: f32 = 24.0;
     let fonts = &mut ui.cx.fonts;

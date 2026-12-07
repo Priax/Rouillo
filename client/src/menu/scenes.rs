@@ -1,6 +1,3 @@
-//! The small puyo scenes in the main menu's tiles, where Puyo Puyo Tetris shows screenshots. Each is drawn 96 high
-//! and `width` wide, spread across its width, as in the UI kit.
-
 use aero::draw::Draw;
 use aero::geom::{Color, Rect};
 use aero::math::{vec2, Vec2};
@@ -12,10 +9,8 @@ use crate::theme::{game, paper};
 use crate::ui::{Face, Fonts, Typeset};
 
 pub const HEIGHT: f32 = 96.0;
-/// The board behind the scenes' fields.
 const WELL: Color = Color::srgb(0.2, 0.2, 0.31);
 const KINDS: [PuyoType; 5] = [Red, Green, Blue, Yellow, Purple];
-/// A small board's out slot.
 const OUT: Color = Color::srgb(0.165, 0.161, 0.267);
 /// A tidy stack, one column per array, bottom first; no four of a color touch.
 const STACK: [&[PuyoType]; 6] = [
@@ -96,7 +91,6 @@ fn board(draw: &mut Draw, top_left: Vec2, cell: f32, (cols, rows): (usize, usize
     sprites::group(draw, &cells, at, cell);
 }
 
-/// One field with a pair coming down, the next pairs beside it, as in a game.
 fn play(draw: &mut Draw, w: f32) {
     let cell = 17.0;
     let left = w / 2.0 - 3.0 * cell;
@@ -114,10 +108,10 @@ fn play(draw: &mut Draw, w: f32) {
     }
 }
 
-/// A podium, and the rest of the table fading out on both sides.
 fn ranking(draw: &mut Draw, fonts: &mut Fonts, w: f32) {
     let step = 70f32.min((w - 20.0) / 3.0);
     let left = w / 2.0 - 1.5 * step;
+
     for (slot, top, kind, rank) in [(0.0, 56.0, Blue, "2"), (1.0, 30.0, Yellow, "1"), (2.0, 70.0, Red, "3")] {
         let x = left + slot * step;
         draw.rect(Rect::new(x + 2.0, top, step - 4.0, HEIGHT - top)).radius(4.0).color(paper::INK_2);
@@ -135,7 +129,6 @@ fn ranking(draw: &mut Draw, fonts: &mut Fonts, w: f32) {
     }
 }
 
-/// A row of puyos, the middle one talking.
 fn friends(draw: &mut Draw, w: f32) {
     let count = ((w / 64.0) as usize).clamp(2, 5);
     for (k, x) in spread(count, w).enumerate() {
@@ -150,7 +143,6 @@ fn friends(draw: &mut Draw, w: f32) {
     }
 }
 
-/// Puyos wondering, between question and exclamation marks.
 fn help(draw: &mut Draw, fonts: &mut Fonts, w: f32) {
     let marks = ["?", "!", "?"];
     let count = ((w / 60.0) as usize).clamp(2, 5);
@@ -179,18 +171,15 @@ fn settings(draw: &mut Draw, w: f32) {
     }
 }
 
-/// The player against a garbage puyo, the computer.
 fn solo(draw: &mut Draw, fonts: &mut Fonts, w: f32) {
     puyo(draw, Green, (w / 2.0 - 80.0, 50.0), 34.0, Mood::Awake);
     text(draw, fonts, (w / 2.0, 62.0), 34.0, paper::ACCENT, "VS");
     puyo(draw, PuyoType::Garbage, (w / 2.0 + 80.0, 50.0), 34.0, Mood::Awake);
 }
 
-/// Two players with a star between them, the stake.
 fn ranked(draw: &mut Draw, w: f32) {
     puyo(draw, Green, (w / 2.0 - 80.0, 52.0), 32.0, Mood::Popping);
     puyo(draw, Green, (w / 2.0 + 80.0, 52.0), 32.0, Mood::Awake);
-    // The kit's star icon, 0.7 of its 100 units, centered on (w / 2, 47).
     let points: Vec<Vec2> = (0..10)
         .map(|i| {
             let angle = std::f32::consts::TAU * i as f32 / 10.0 - std::f32::consts::FRAC_PI_2;
@@ -201,7 +190,6 @@ fn ranked(draw: &mut Draw, w: f32) {
     draw.polygon(&points).color(paper::ACCENT);
 }
 
-/// Two boards side by side, each with its player under it.
 fn multi(draw: &mut Draw, fonts: &mut Fonts, w: f32) {
     let (cell, gap) = (16.0, 44.0);
     let board_w = 6.0 * cell;
@@ -213,7 +201,6 @@ fn multi(draw: &mut Draw, fonts: &mut Fonts, w: f32) {
     text(draw, fonts, (w / 2.0, 56.0), 24.0, paper::ACCENT, "VS");
 }
 
-/// The player's board in the middle, many small ones around it; a few are already out.
 fn puyo99(draw: &mut Draw, w: f32) {
     let cell = 12.0;
     let board_w = 6.0 * cell;
@@ -237,7 +224,6 @@ fn puyo99(draw: &mut Draw, w: f32) {
     }
 }
 
-/// One small board of Puyo 99 at `top`: a crossed out slot, or a few rows of tiny puyos.
 fn mini_board(draw: &mut Draw, top: Vec2, size: Vec2, out: bool, (k, row): (usize, usize)) {
     draw.rect(Rect { min: top, max: top + size }).radius(3.0).color(if out { OUT } else { WELL });
     if out {

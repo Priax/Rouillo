@@ -4,7 +4,6 @@ use std::process::Command;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::updater::{self, Status};
 
-/// Why online play stopped: the server refused this version.
 #[cfg(not(target_arch = "wasm32"))]
 pub const TOO_OLD: &str =
     "Cette version n'est plus compatible avec le serveur: mettez le jeu à jour pour jouer en ligne.";
