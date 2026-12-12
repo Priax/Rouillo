@@ -1,11 +1,11 @@
-//! The second step of a solo game: its settings, after the kit's Settings screen, itself after Hyper Light Drifter.
+//! The solo game's settings, where Solo opens, after the kit's Settings screen, itself after Hyper Light Drifter.
 //! One list, labels on the left and values in the middle; the chosen row has a slanted band with arrows around its
 //! value. Up and Down move the band, Left and Right change the value, Enter plays.
 
 use aero::input::KeyCode;
 use aero::ui::Ui;
 
-use super::{foes, SoloSettings, COLORS_ROW, LEVEL_ROW, PILOT_ROW, PILOT_STYLE_ROW, SIZE_ROW};
+use super::{foes, SoloSettings, COLORS_ROW, LEVEL_ROW, MAX_OPPONENTS, PILOT_ROW, PILOT_STYLE_ROW, SIZE_ROW};
 use crate::board_size;
 use crate::nav::Transition;
 use crate::state::{Screen, State};
@@ -26,6 +26,8 @@ const LOOK: rows::Look = rows::Look { label_end: 407.8, value_x: 587.3, arrow_dx
 enum Row {
     /// One of the game's settings, by its index in [`SoloSettings`].
     Game(usize),
+    /// How many opponents, which opens their screen.
+    Foes,
     /// An opponent's difficulty, named after its character.
     Foe(usize),
 }
@@ -34,12 +36,13 @@ enum Row {
 fn rows(settings: &SoloSettings) -> Vec<Row> {
     let game = [PILOT_ROW, PILOT_STYLE_ROW, SIZE_ROW, LEVEL_ROW, COLORS_ROW];
     let game = game.into_iter().filter(|&i| i != PILOT_STYLE_ROW || settings.pilot.is_some()).map(Row::Game);
-    game.chain((0..settings.opponents.len()).map(Row::Foe)).collect()
+    game.chain(std::iter::once(Row::Foes)).chain((0..settings.opponents.len()).map(Row::Foe)).collect()
 }
 
 fn label(settings: &SoloSettings, row: Row) -> &'static str {
     match row {
         Row::Game(i) => SoloSettings::label(i),
+        Row::Foes => "Adversaires",
         Row::Foe(i) => settings.opponents[i].1.character(),
     }
 }
@@ -47,19 +50,23 @@ fn label(settings: &SoloSettings, row: Row) -> &'static str {
 fn value(settings: &SoloSettings, row: Row) -> String {
     match row {
         Row::Game(i) => settings.value(i),
+        Row::Foes if settings.opponents.is_empty() => "Aucun".to_owned(),
+        Row::Foes => format!("{} sur {MAX_OPPONENTS}", settings.opponents.len()),
         Row::Foe(i) => settings.opponents[i].0.label().to_owned(),
     }
 }
 
-/// Changes `row` by `dir`; the size opens its own view.
-fn change(state: &mut State, row: Row, dir: i32) {
+/// Changes `row` by `dir`; the size and the opponents open their own views.
+fn change(state: &mut State, row: Row, dir: i32) -> Transition {
     let settings = &mut state.solo.settings;
     match row {
+        Row::Foes => return foes::open(state),
         Row::Game(SIZE_ROW) => state.solo.sizing = true,
         Row::Game(PILOT_STYLE_ROW) => state.solo.picking = Some(foes::cell_of(settings.pilot_style)),
         Row::Game(i) => settings.adjust(i, dir),
         Row::Foe(i) => settings.adjust_opponent(i, 0, dir),
     }
+    Transition::Stay
 }
 
 /// Returns the rows shown and the one with the band.
@@ -83,7 +90,7 @@ pub fn update(tick: &Tick, state: &mut State) -> Transition {
         return Transition::Stay;
     }
     if tick.back() {
-        return Transition::To(Screen::SoloFoes);
+        return Transition::To(Screen::PlayMenu);
     }
     if tick.pressed(KeyCode::Enter) {
         return super::start(state);
@@ -97,9 +104,9 @@ pub fn update(tick: &Tick, state: &mut State) -> Transition {
         state.solo.row = (at + 1) % count;
     }
     for (key, dir) in [(KeyCode::ArrowLeft, -1), (KeyCode::ArrowRight, 1), (KeyCode::Space, 1)] {
-        let opens = matches!(rows[at], Row::Game(SIZE_ROW | PILOT_STYLE_ROW));
+        let opens = matches!(rows[at], Row::Game(SIZE_ROW | PILOT_STYLE_ROW) | Row::Foes);
         if if opens || key == KeyCode::Space { tick.pressed(key) } else { tick.stepped(key) } {
-            change(state, rows[at], dir);
+            return change(state, rows[at], dir);
         }
     }
     Transition::Stay
@@ -141,9 +148,7 @@ pub fn show(ui: &mut Ui<'_>, gui: &mut Gui, state: &mut State) -> Transition {
         }
     }
     ui.draw.pop_transform();
-    if let Some((row, dir)) = changed {
-        change(state, row, dir);
-    }
+    let opened = changed.map_or(Transition::Stay, |(row, dir)| change(state, row, dir));
     if state.solo.best > 0 {
         let best = format!("Meilleur score: {}", state.solo.best);
         ui.cx.fonts.write(ui.draw, Face::Rounded, &best).right(940.0, 30.0).size(22.0).color(paper::INK_2);
@@ -157,9 +162,12 @@ pub fn show(ui: &mut Ui<'_>, gui: &mut Gui, state: &mut State) -> Transition {
         super::apply_size(state, action);
         return Transition::Stay;
     }
+    if !matches!(opened, Transition::Stay) {
+        return opened;
+    }
     match hint {
-        _ if back => Transition::To(Screen::SoloFoes),
-        Some(0) => Transition::To(Screen::SoloFoes),
+        _ if back => Transition::To(Screen::PlayMenu),
+        Some(0) => Transition::To(Screen::PlayMenu),
         Some(_) => super::start(state),
         None => Transition::Stay,
     }
@@ -181,7 +189,7 @@ fn show_row(ui: &mut Ui<'_>, (rect, selected): (Rect, bool), settings: &SoloSett
             let (low, high) = (*shared::COLORS.start() as usize, *shared::COLORS.end() as usize);
             Value::Colors { count: settings.room.rules.colors as usize, low, high }
         }
-        Row::Game(SIZE_ROW | PILOT_STYLE_ROW) => Value::Opens(&text),
+        Row::Game(SIZE_ROW | PILOT_STYLE_ROW) | Row::Foes => Value::Opens(&text),
         _ => Value::Text(&text),
     };
     rows::row(ui, rect.y() as i32, (rect, LOOK), (label(settings, row), value), (selected, true))
@@ -196,11 +204,12 @@ mod tests {
     #[test]
     fn a_row_per_setting_then_one_per_opponent() {
         let mut settings = SoloSettings::default();
-        assert_eq!(rows(&settings).len(), 4, "the pilot's character shows only with a pilot");
+        assert_eq!(rows(&settings).len(), 5, "the pilot's character shows only with a pilot");
+        assert_eq!(value(&settings, Row::Foes), "Aucun");
         settings.opponents = vec![(Difficulty::Hard, Style::Builder); 3];
         let rows = rows(&settings);
         assert_eq!(rows.last(), Some(&Row::Foe(2)));
-        assert_eq!(label(&settings, rows[4]), "Personnage 3");
+        assert_eq!(label(&settings, rows[5]), "Personnage 3");
         assert!(ROW_H.min(ROOM / rows.len() as f32) * rows.len() as f32 <= ROOM);
     }
 }

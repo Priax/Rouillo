@@ -143,7 +143,7 @@ fn play_tiles() -> Vec<Tile> {
 
 fn description(item: MenuItem) -> &'static str {
     match item {
-        MenuItem::Solo => "Contre un ou plusieurs CPU, jouez à votre rythme.",
+        MenuItem::Solo => "Seul ou contre des CPU, jouez à votre rythme.",
         MenuItem::Ranked => "Une partie classée contre un joueur de votre niveau.",
         MenuItem::Multiplayer => "Créez un salon ou rejoignez celui d'un ami.",
         MenuItem::Puyo99 => "Un contre tous: le dernier plateau debout gagne.",

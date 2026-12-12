@@ -27,6 +27,8 @@ pub struct Solo {
     pub best_slot: Option<crate::http::Json<SoloBest>>,
     /// The portrait under the cursor on the opponents' screen.
     pub cursor: usize,
+    /// The opponents when their screen opened, which cancelling brings back.
+    pub opponents_before: Vec<(Difficulty, Style)>,
     /// The settings' row with the band.
     pub row: usize,
     /// The portrait under the cursor while the pilot's character is picked on the grid.
@@ -41,6 +43,7 @@ impl Solo {
             best: crate::state::load_best_score(),
             best_slot: None,
             cursor: foes::START,
+            opponents_before: Vec::new(),
             row: 0,
             picking: None,
         }
@@ -294,6 +297,12 @@ impl SoloGame {
             }
         }
     }
+}
+
+/// Opens the solo settings, alone on the board.
+pub fn enter(state: &mut State) -> Transition {
+    state.solo.settings.opponents.clear();
+    Transition::To(Screen::SoloSetup)
 }
 
 /// Sends a score to the account, which keeps its best. At sign-in this is the

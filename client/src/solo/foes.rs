@@ -124,16 +124,28 @@ fn confirm(state: &mut State) -> Transition {
     Transition::To(Screen::SoloSetup)
 }
 
-/// Goes on to the settings without opponents: the only game a record counts in.
+/// Goes back to the settings without opponents: the only game a record counts in.
 fn alone(state: &mut State) -> Transition {
     state.solo.settings.opponents.clear();
     Transition::To(Screen::SoloSetup)
 }
 
+/// Goes back to the settings with the opponents there were.
+fn cancel(state: &mut State) -> Transition {
+    state.solo.settings.opponents = std::mem::take(&mut state.solo.opponents_before);
+    Transition::To(Screen::SoloSetup)
+}
+
+/// Opens the screen from the settings.
+pub fn open(state: &mut State) -> Transition {
+    state.solo.opponents_before.clone_from(&state.solo.settings.opponents);
+    Transition::To(Screen::SoloFoes)
+}
+
 /// What the screen does with the keys; its clicks are in [`show`].
 pub fn update(tick: &Tick, state: &mut State) -> Transition {
     if tick.back() {
-        return Transition::To(Screen::PlayMenu);
+        return cancel(state);
     }
     let arrows = [
         (KeyCode::ArrowLeft, -Vec2::X),
@@ -173,18 +185,18 @@ pub fn show(ui: &mut Ui<'_>, gui: &mut Gui, state: &mut State) -> Transition {
         added.or_else(|| (opponents.is_empty() && k == cursor).then(|| "Adversaire".to_owned()))
     };
     let caption = match opponents.len() {
-        0 => "Choisissez votre adversaire.".to_owned(),
+        0 => "Choisissez de 1 à 3 adversaires.".to_owned(),
         1 => "1 adversaire sur 3. Espace en ajoute.".to_owned(),
         n => format!("{n} adversaires sur 3."),
     };
-    let buttons = [("Annuler", "Échap", false), ("Jouer seul", "S", false), ("Valider", "Entrée", true)];
+    let buttons = [("Annuler", "Échap", false), ("Aucun", "S", false), ("Valider", "Entrée", true)];
     let (clicked, pressed) = page(ui, gui, &mut state.solo.cursor, &tag, (&caption, &buttons, true));
     if let Some(k) = clicked {
         state.solo.cursor = k;
         toggle(state);
     }
     match pressed {
-        Some(0) => Transition::To(Screen::PlayMenu),
+        Some(0) => cancel(state),
         Some(1) => alone(state),
         Some(_) => confirm(state),
         None => Transition::Stay,

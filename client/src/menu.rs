@@ -91,7 +91,7 @@ fn choose(item: MenuItem, state: &mut State) -> Transition {
         MenuItem::Help => crate::help::enter(),
         MenuItem::Solo => {
             state.notice.clear();
-            Transition::To(Screen::SoloFoes)
+            crate::solo::enter(state)
         }
         MenuItem::Friends if state.auth.is_none() => {
             state.notice = Status::info("Connectez-vous pour retrouver vos amis: Échap.");
