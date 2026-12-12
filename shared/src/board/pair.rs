@@ -3,8 +3,9 @@ use serde::{Deserialize, Serialize};
 
 use super::{ActivePuyo, Board, CellFall, Events, Fall, Grid, Phase, PuyoType, Rotation, Stream};
 use crate::config::{
-    CELL_UNITS, FALL_FRAMES_PER_CELL, GRACE_FRAMES, HALF_CELL_UNITS, LEVELS_PER_SPEEDUP, MAX_PUSH_BACKS,
-    MIN_FALL_FRAMES_PER_CELL, SOFT_DROP_UNITS, SPLIT_DELAY_AXIS, SPLIT_DELAY_SATELLITE, VISIBLE_ROW_OFFSET,
+    CELL_UNITS, FALL_FRAMES_PER_CELL, GRACE_FRAMES, HALF_CELL_UNITS, LATE_SPEEDUP, LEVELS_PER_SPEEDUP, MAX_FALL_UNITS,
+    MAX_PUSH_BACKS, MIN_FALL_FRAMES_PER_CELL, SOFT_DROP_UNITS, SPLIT_DELAY_AXIS, SPLIT_DELAY_SATELLITE,
+    VISIBLE_ROW_OFFSET,
 };
 use crate::small;
 
@@ -82,10 +83,19 @@ impl Board {
         }
     }
 
-    pub(super) fn fall_frames_per_cell(&self) -> u32 {
-        FALL_FRAMES_PER_CELL
-            .saturating_sub(self.level().saturating_sub(1) / LEVELS_PER_SPEEDUP)
-            .max(MIN_FALL_FRAMES_PER_CELL)
+    /// Returns how far the pair falls each frame, in `CELL_UNITS` a cell.
+    pub(super) fn fall_units(&self) -> u32 {
+        let fastest_level = 1 + (FALL_FRAMES_PER_CELL - MIN_FALL_FRAMES_PER_CELL) * LEVELS_PER_SPEEDUP;
+        let level = self.level();
+        let frames = FALL_FRAMES_PER_CELL.saturating_sub(level.saturating_sub(1) / LEVELS_PER_SPEEDUP);
+        let mut units = CELL_UNITS / frames.max(MIN_FALL_FRAMES_PER_CELL);
+        for _ in fastest_level..level {
+            units = units * LATE_SPEEDUP.0 / LATE_SPEEDUP.1;
+            if units >= MAX_FALL_UNITS {
+                return MAX_FALL_UNITS;
+            }
+        }
+        units
     }
 
     pub(super) fn move_piece(&mut self, cols: i32) {
@@ -151,7 +161,8 @@ impl Board {
     }
 
     pub(super) fn tick_pair(&mut self, events: &mut Events) {
-        let speed = if self.soft_dropping { SOFT_DROP_UNITS } else { CELL_UNITS / self.fall_frames_per_cell() };
+        let gravity = self.fall_units();
+        let speed = if self.soft_dropping { gravity.max(SOFT_DROP_UNITS) } else { gravity };
         let Phase::Pair(pair) = &mut self.phase else {
             return;
         };

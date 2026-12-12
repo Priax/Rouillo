@@ -516,7 +516,7 @@ fn protocol_digest() -> u64 {
     h.finish()
 }
 
-const PROTOCOL_DIGEST: (u32, u64) = (16, 277028227941155535);
+const PROTOCOL_DIGEST: (u32, u64) = (17, 277028227941155535);
 
 #[test]
 fn protocol_changes_bump_the_version() {

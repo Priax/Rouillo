@@ -6,7 +6,7 @@ use crate::board::{Board, IncomingGarbage, InputKind, Phase, PuyoType};
 use crate::cpu::{Difficulty, Style};
 use crate::room::{RoomSetting, RoomSettings};
 
-pub const PROTOCOL_VERSION: u32 = 16;
+pub const PROTOCOL_VERSION: u32 = 17;
 
 pub const MAX_CHAT_CHARS: usize = 200;
 pub const MAX_SPECTATORS: usize = 20;

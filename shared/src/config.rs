@@ -14,6 +14,9 @@ pub const HALF_CELL_UNITS: u32 = CELL_UNITS / 2;
 pub const FALL_FRAMES_PER_CELL: u32 = 16;
 pub const MIN_FALL_FRAMES_PER_CELL: u32 = 8;
 pub const LEVELS_PER_SPEEDUP: u32 = 2;
+/// Past the fastest frames per cell, each level falls 17/16 faster, up to [`MAX_FALL_UNITS`] a frame.
+pub const LATE_SPEEDUP: (u32, u32) = (17, 16);
+pub const MAX_FALL_UNITS: u32 = 20 * CELL_UNITS;
 
 pub const TARGET_POINTS: u32 = 70;
 pub const MARGIN_LEVELS: u32 = 6;

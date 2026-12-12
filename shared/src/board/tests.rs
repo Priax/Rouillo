@@ -858,14 +858,17 @@ fn a_higher_starting_level_starts_buried() {
 }
 
 #[test]
-fn the_fall_speeds_up_one_frame_every_two_levels() {
-    let frames =
-        |level: u32| Board::new(1, &Rules { starting_level: level, ..Rules::default() }).fall_frames_per_cell();
+fn the_fall_speeds_up_one_frame_every_two_levels_then_keeps_speeding_up() {
+    let units = |level: u32| Board::new(1, &Rules { starting_level: level, ..Rules::default() }).fall_units();
+    let frames = |level: u32| config::CELL_UNITS / units(level);
     assert_eq!(frames(1), 16);
     assert_eq!(frames(2), 16);
     assert_eq!(frames(3), 15);
     assert_eq!(frames(17), 8);
-    assert_eq!(frames(40), 8, "never faster than Tsu's fastest");
+    assert_eq!(units(18), units(17) * 17 / 16);
+    assert!((18..=99).all(|level| units(level) > units(level - 1)), "faster at every level up to 99");
+    assert!(units(99) > 15 * config::CELL_UNITS, "about a board's height a frame");
+    assert_eq!(units(u32::MAX), config::MAX_FALL_UNITS);
 }
 
 /// Turning the satellite down against the floor pushes the pair up. It used
