@@ -666,6 +666,7 @@ pub struct Input {
     pub controls: crate::controls::Controls,
     pub pads: crate::pads::Pads,
     pub touch: crate::touch::TouchPad,
+    pub repeat: crate::tick::KeyRepeat,
 }
 
 /// The link to the server, and what waits for it to open.
@@ -737,6 +738,7 @@ impl State {
                 controls: crate::controls::Controls::load(),
                 pads: crate::pads::Pads::default(),
                 touch: crate::touch::TouchPad::default(),
+                repeat: crate::tick::KeyRepeat::default(),
             },
             net: Network {
                 conn: Connection::new(&player_id),

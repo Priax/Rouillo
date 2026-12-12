@@ -244,7 +244,7 @@ pub fn update(tick: &Tick, state: &mut State) {
         room.rule_row = (at + 1) % count;
     }
     for (key, dir) in [(KeyCode::ArrowLeft, -1), (KeyCode::ArrowRight, 1)] {
-        if tick.pressed(key) {
+        if tick.stepped(key) {
             change(room, conn, RULE_ROWS[at], dir);
         }
     }

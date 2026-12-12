@@ -103,7 +103,7 @@ pub fn update_keys(tick: &Tick, seat: CpuSeat, row: &mut usize) -> Option<Action
         let enter = tick.pressed(KeyCode::Enter) || tick.pressed(KeyCode::Space);
         return enter.then_some(Action::Pick);
     }
-    let dir = [(KeyCode::ArrowLeft, -1), (KeyCode::ArrowRight, 1)].into_iter().find(|&(key, _)| tick.pressed(key))?.1;
+    let dir = [(KeyCode::ArrowLeft, -1), (KeyCode::ArrowRight, 1)].into_iter().find(|&(key, _)| tick.stepped(key))?.1;
     Some(Action::Send(seat.step(row, dir)))
 }
 

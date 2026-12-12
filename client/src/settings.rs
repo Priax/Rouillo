@@ -63,7 +63,7 @@ pub fn update(tick: &Tick, state: &mut State) -> Transition {
         screen.row = (screen.row + 1) % Settings::COUNT;
     }
     for (key, pad, dir) in [(KeyCode::ArrowLeft, Pad::DPadLeft, -1), (KeyCode::ArrowRight, Pad::DPadRight, 1)] {
-        if pressed(key, pad) {
+        if tick.stepped(key) || pads.pressed(pad) {
             step(&mut state.settings, screen.row, dir);
         }
     }

@@ -136,7 +136,7 @@ pub fn update_keys(tick: &Tick, editable: bool) -> Option<Action> {
     if tick.back() {
         return Some(Action::Close);
     }
-    let (setting, dir, _) = STEPS.into_iter().filter(|_| editable).find(|&(_, _, key)| tick.pressed(key))?;
+    let (setting, dir, _) = STEPS.into_iter().filter(|_| editable).find(|&(_, _, key)| tick.stepped(key))?;
     Some(Action::Adjust(vec![(setting, dir)]))
 }
 

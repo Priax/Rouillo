@@ -297,7 +297,8 @@ fn update(cx: &mut Cx, root: &mut Root) {
     web::set_at_root(matches!(nav.current(), Screen::Title | Screen::Auth | Screen::Menu));
     #[cfg(target_arch = "wasm32")]
     let back = web::take_back() || back;
-    let tick = Tick::new(&cx.input, dt, (back, cx.wants_text(aero::WindowId::MAIN)));
+    let repeated = state.input.repeat.update(&cx.input, dt);
+    let tick = Tick::new(&cx.input, dt, (back, cx.wants_text(aero::WindowId::MAIN)), repeated);
     let tick = &if nav.take_stale_keys() { tick.without_keys() } else { tick };
 
     let in_game = matches!(nav.current(), Screen::Game | Screen::Solo(_));

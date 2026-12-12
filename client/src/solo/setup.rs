@@ -97,7 +97,8 @@ pub fn update(tick: &Tick, state: &mut State) -> Transition {
         state.solo.row = (at + 1) % count;
     }
     for (key, dir) in [(KeyCode::ArrowLeft, -1), (KeyCode::ArrowRight, 1), (KeyCode::Space, 1)] {
-        if tick.pressed(key) {
+        let opens = matches!(rows[at], Row::Game(SIZE_ROW | PILOT_STYLE_ROW));
+        if if opens || key == KeyCode::Space { tick.pressed(key) } else { tick.stepped(key) } {
             change(state, rows[at], dir);
         }
     }
