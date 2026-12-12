@@ -7,6 +7,7 @@ use shared::api::Uuid;
 use shared::config::CLIENT_SIM_DT;
 use shared::{Board, Playback, Replay};
 
+use crate::dialog::Dialog;
 use crate::draw::{self, Hud};
 use crate::http::{self, Answer, Done, Request};
 use crate::logic;
@@ -242,7 +243,7 @@ pub fn poll(state: &mut State, nav: &mut Nav) {
             let viewer = Box::new(ReplayViewer::new(replay, focus));
             nav.apply(Transition::Push(Screen::Replay(viewer)));
         }
-        (None, Some(core)) => core.replay_status = Status::error("Impossible de charger ce replay."),
+        (None, Some(_)) => state.dialog = Some(Dialog::failed("Replay", "Impossible de charger ce replay.")),
         (_, None) => {}
     }
 }

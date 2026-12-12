@@ -1,12 +1,13 @@
 use aero::ui::Ui;
 use shared::api::{Account, AccountPatch, Profile};
 
+use crate::dialog::Dialog;
 use crate::http::{self, Json};
 use crate::state::ProfileData;
 use crate::theme::paper;
 use crate::tick::Tick;
 use crate::ui::paper::{self as sheet_paper, modal_frame, panel_button, Sheet};
-use crate::ui::{widgets, Face, Rect, Status, Typeset};
+use crate::ui::{widgets, Face, Rect, Typeset};
 
 const BIO_LINES: usize = 4;
 const MODAL: Rect = Rect::new(120.0, 68.0, 720.0, 394.0);
@@ -60,7 +61,6 @@ pub struct EditForm {
     /// The field last typed in, which keeps the keyboard.
     pub focused: EditField,
     pending: Option<Json<Account>>,
-    pub status: Status,
 }
 
 impl Default for EditForm {
@@ -76,7 +76,6 @@ impl EditForm {
             music: info.favorite_music.clone().unwrap_or_default(),
             focused: EditField::default(),
             pending: None,
-            status: Status::default(),
         }
     }
 
@@ -100,7 +99,7 @@ impl EditForm {
     }
 }
 
-pub fn poll(p: &mut ProfileData) {
+pub fn poll(p: &mut ProfileData, dialog: &mut Option<Dialog>) {
     let Some(form) = p.edit.as_mut() else { return };
     let Some(result) = http::take(&mut form.pending) else {
         return;
@@ -110,8 +109,9 @@ pub fn poll(p: &mut ProfileData) {
             p.core.info.bio = data.bio;
             p.core.info.favorite_music = data.favorite_music;
             p.edit = None;
+            *dialog = Some(Dialog::done("Profil", "Votre profil a été enregistré."));
         }
-        Err(msg) => form.status = Status::error(msg),
+        Err(msg) => *dialog = Some(Dialog::failed("Profil", msg)),
     }
 }
 
@@ -122,7 +122,6 @@ fn save(form: &mut EditForm, token: Option<String>) {
 
     let slot = http::patch_json(http::api_url("me"), &form.body(), token);
     form.pending = Some(slot.json());
-    form.status.clear();
 }
 
 /// Escape closes the form; the fields and the buttons are in [`show`].
@@ -168,11 +167,6 @@ pub fn show(ui: &mut Ui<'_>, sheet: &Sheet, token: Option<String>, profile: &mut
     closed |= panel_button(ui, "cancel", cancel_rect, "Annuler", (false, true));
     let label = if saving { "Sauvegarde…" } else { "Enregistrer" };
     let saved = panel_button(ui, "save", save_rect, label, (true, !saving));
-    if let Some((msg, color)) = form.status.shown_on_paper() {
-        let fonts = &mut ui.cx.fonts;
-        let msg = fonts.fit(Face::Text, msg, 17.0, cancel_rect.x() - 16.0 - MODAL.x() - PAD);
-        fonts.write(ui.draw, Face::Text, &msg).left(MODAL.x() + PAD, cancel_rect.center().y).size(17.0).color(color);
-    }
 
     if saved || submitted {
         save(form, token);

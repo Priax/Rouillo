@@ -19,6 +19,7 @@ mod controls;
 mod cpu_seat;
 
 mod demo;
+mod dialog;
 mod draw;
 mod friends;
 mod help;
@@ -299,7 +300,7 @@ fn update(cx: &mut Cx, root: &mut Root) {
     let back = web::take_back() || back;
     let repeated = state.input.repeat.update(&cx.input, dt);
     let tick = Tick::new(&cx.input, dt, (back, cx.wants_text(aero::WindowId::MAIN)), repeated);
-    let tick = &if nav.take_stale_keys() { tick.without_keys() } else { tick };
+    let tick = &update_dialog(if nav.take_stale_keys() { tick.without_keys() } else { tick }, state, nav);
 
     let in_game = matches!(nav.current(), Screen::Game | Screen::Solo(_));
     let (touch_held, touch_pause) = state.input.touch.read(tick.input, view, in_game);
@@ -407,6 +408,23 @@ fn show_invitation(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, state: &mut State) 
     Transition::Stay
 }
 
+/// Gives this frame's keys to the open dialog, if any; returns the tick left for the screen.
+fn update_dialog<'a>(tick: Tick<'a>, state: &mut State, nav: &mut Nav) -> Tick<'a> {
+    let Some(dialog) = &state.dialog else { return tick };
+    if let Some(answer) = dialog::update(&tick, dialog) {
+        nav.apply(answer_dialog(state, answer));
+    }
+    tick.without_keys()
+}
+
+fn answer_dialog(state: &mut State, answer: dialog::Answer) -> Transition {
+    state.dialog = None;
+    match answer {
+        dialog::Answer::Close => Transition::Stay,
+        dialog::Answer::Logout => menu::do_logout(state),
+    }
+}
+
 fn draw_frame(cx: &mut Cx, draw: &mut Draw, root: &mut Root) {
     let Root { nav, state, gui } = root;
     let ui = &mut aero::ui::Ui::new(cx, draw);
@@ -453,6 +471,9 @@ fn draw_frame(cx: &mut Cx, draw: &mut Draw, root: &mut Root) {
         state.input.touch.draw(ui.draw, &mut ui.cx.fonts, gui.stage.view());
     }
 
+    if let Some(answer) = state.dialog.as_ref().and_then(|d| dialog::show(ui, gui, d)) {
+        transition = answer_dialog(state, answer);
+    }
     let invited = show_invitation(ui, gui, state);
     if !matches!(invited, Transition::Stay) {
         transition = invited;

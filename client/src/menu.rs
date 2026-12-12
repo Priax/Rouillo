@@ -62,7 +62,7 @@ pub fn update_menu(tick: &Tick, state: &mut State, play: bool) -> Transition {
         return crate::help::enter();
     }
     if !play && tick.pressed(KeyCode::Escape) {
-        return do_logout(state);
+        state.dialog = Some(crate::dialog::Dialog::Logout);
     }
     if state.auth.is_some() && state.input.pads.pressed(crate::pads::Pad::North) {
         return crate::profile::enter_profile(state);

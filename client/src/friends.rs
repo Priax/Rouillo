@@ -10,6 +10,7 @@ use aero::ui::{Role, Ui};
 use aero::widgets::control;
 use shared::api::{Friend, FriendRequest, Uuid};
 
+use crate::dialog::Dialog;
 use crate::http;
 use crate::images::Images;
 use crate::nav::Transition;
@@ -77,10 +78,8 @@ pub fn enter_friends(state: &State) -> Transition {
         search_slot: None,
         search_status: Status::Empty,
         add_pending: None,
-        add_status: Status::Empty,
         confirm_remove: None,
         action_pending: None,
-        action_status: Status::Empty,
         tab: 0,
         cursor: 0,
         typing: false,
@@ -124,7 +123,6 @@ fn send_add_request(state: &State, f: &mut FriendsData, user_id: Uuid) {
     let token = state.auth.as_ref().map(|a| a.token.clone());
     let slot = http::post_json(http::api_url("friends"), &FriendRequest { user_id }, token);
     f.add_pending = Some(slot.done());
-    f.add_status.clear();
 }
 
 fn poll_list(f: &mut FriendsData) {
@@ -154,26 +152,25 @@ fn poll_search(f: &mut FriendsData) {
     }
 }
 
-fn poll_add(state: &State, f: &mut FriendsData) {
+fn poll_add(state: &mut State, f: &mut FriendsData) {
     let Some(result) = http::take(&mut f.add_pending) else {
         return;
     };
     match result {
         Ok(()) => {
-            f.add_status = Status::success("Demande envoyée !");
+            state.dialog = Some(Dialog::done("Amis", "Demande d'ami envoyée."));
             refresh_list(state, f);
         }
-        Err(msg) => f.add_status = Status::error(msg),
+        Err(msg) => state.dialog = Some(Dialog::failed("Amis", msg)),
     }
 }
 
-fn poll_action(state: &State, f: &mut FriendsData) {
+fn poll_action(state: &mut State, f: &mut FriendsData) {
     let Some(result) = http::take(&mut f.action_pending) else {
         return;
     };
-    match result {
-        Ok(()) => f.action_status.clear(),
-        Err(msg) => f.action_status = Status::error(msg),
+    if let Err(msg) = result {
+        state.dialog = Some(Dialog::failed("Amis", msg));
     }
     refresh_list(state, f);
 }
@@ -229,13 +226,11 @@ fn apply_action(state: &State, f: &mut FriendsData, action: FriendAction) {
         FriendAction::ConfirmRemove(id) | FriendAction::Reject(id) | FriendAction::Cancel(id) => {
             let slot = http::delete(http::api_url(&format!("friends/{id}")), token);
             f.action_pending = Some(slot.done());
-            f.action_status.clear();
             f.confirm_remove = None;
         }
         FriendAction::Accept(id) => {
             let slot = http::post_empty(http::api_url(&format!("friends/{id}/accept")), token);
             f.action_pending = Some(slot.done());
-            f.action_status.clear();
         }
     }
 }
@@ -400,7 +395,7 @@ fn list(ui: &mut Ui<'_>, f: &mut FriendsData, pics: &Pictures, clicks: &mut Clic
         }
     }
 
-    let said = [&f.action_status, &f.add_status, &f.search_status].into_iter().find_map(Status::shown_on_paper);
+    let said = f.search_status.shown_on_paper();
     if let Some((text, color)) = said {
         let at = vec2(PANEL.center().x, PANEL.bottom() + 13.0);
         ui.cx.fonts.write(ui.draw, Face::Text, text).center(at.x, at.y).size(18.0).color(color);

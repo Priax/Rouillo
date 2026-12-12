@@ -66,6 +66,10 @@ pub enum Outcome {
     Close,
     LoggedOut(&'static str),
     Renamed(String),
+    /// The form closes on what was done, under a title.
+    Done(&'static str, &'static str),
+    /// The request failed: the form stays for another try.
+    Failed(&'static str, String),
 }
 
 impl AccountForm {
@@ -125,6 +129,16 @@ impl AccountForm {
         Ok(())
     }
 
+    const fn title(&self) -> &'static str {
+        match self.page {
+            Page::Choose => "Compte",
+            Page::Username => Choice::Username.label(),
+            Page::Password => Choice::Password.label(),
+            Page::LogoutAll => Choice::LogoutAll.label(),
+            Page::Delete => Choice::Delete.label(),
+        }
+    }
+
     fn submit(&mut self, token: Option<String>) {
         if self.pending.is_some() {
             return;
@@ -155,25 +169,15 @@ impl AccountForm {
 
         match result {
             Ok(()) => match self.page {
-                Page::Username => {
-                    let name = self.new.trim().to_owned();
-                    self.show(Page::Choose);
-                    self.status = Status::success("Pseudo changé.");
-                    Outcome::Renamed(name)
-                }
+                Page::Username => Outcome::Renamed(self.new.trim().to_owned()),
                 Page::Password => {
-                    self.show(Page::Choose);
-                    self.status = Status::success("Mot de passe changé, vos autres sessions sont déconnectées.");
-                    Outcome::Stay
+                    Outcome::Done("Mot de passe", "Mot de passe changé, vos autres sessions sont déconnectées.")
                 }
                 Page::LogoutAll => Outcome::LoggedOut("Toutes vos sessions ont été déconnectées."),
                 Page::Delete => Outcome::LoggedOut("Votre compte a été supprimé."),
                 Page::Choose => Outcome::Stay,
             },
-            Err(msg) => {
-                self.status = Status::error(msg);
-                Outcome::Stay
-            }
+            Err(msg) => Outcome::Failed(self.title(), msg),
         }
     }
 }
@@ -222,14 +226,7 @@ pub fn update(tick: &Tick, form: &mut AccountForm) -> Outcome {
 pub fn show(ui: &mut Ui<'_>, sheet: &Sheet, form: &mut AccountForm, token: Option<String>) -> Outcome {
     let labels = form.labels();
     let modal = modal_rect(form.page, labels.len());
-    let title = match form.page {
-        Page::Choose => "Compte",
-        Page::Username => Choice::Username.label(),
-        Page::Password => Choice::Password.label(),
-        Page::LogoutAll => Choice::LogoutAll.label(),
-        Page::Delete => Choice::Delete.label(),
-    };
-    let closed = modal_frame(ui, sheet, modal, title);
+    let closed = modal_frame(ui, sheet, modal, form.title());
     let (left, width) = (modal.x() + PAD, modal.w() - 2.0 * PAD);
     let busy = form.pending.is_some();
 

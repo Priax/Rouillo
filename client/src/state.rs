@@ -150,10 +150,8 @@ pub struct FriendsData {
     pub search_slot: Option<Json<Vec<Friend>>>,
     pub search_status: Status,
     pub add_pending: Option<Done>,
-    pub add_status: Status,
     pub confirm_remove: Option<Uuid>,
     pub action_pending: Option<Done>,
-    pub action_status: Status,
     /// The tab shown: friends, received, sent, then the results.
     pub tab: usize,
     /// The row with the band, in the whole list.
@@ -177,7 +175,6 @@ pub struct OtherProfileData {
     pub load_failed: bool,
     pub friendship: FriendshipStatus,
     pub friend_slot: Option<Done>,
-    pub friend_status: Status,
 }
 
 pub struct ProfileCore {
@@ -189,8 +186,6 @@ pub struct ProfileCore {
     /// The picture shown in full.
     pub enlarged: Option<crate::profile_pictures::Picture>,
     pub profile_slot: Option<Request>,
-    /// Why a replay asked from the history did not come, or could not be kept.
-    pub replay_status: Status,
     pub favorite_slot: Option<Done>,
 }
 
@@ -704,6 +699,8 @@ pub struct State {
     pub multi_choice: usize,
     pub text_input: String,
     pub notice: Status,
+    /// The window open over the screen, which takes the keys.
+    pub dialog: Option<crate::dialog::Dialog>,
     pub auth: Option<Auth>,
     pub auth_form: AuthForm,
     pub startup: Startup,
@@ -728,6 +725,7 @@ impl State {
             multi_choice: 0,
             text_input: String::new(),
             notice: Status::Empty,
+            dialog: None,
             auth: None,
             auth_form: AuthForm::default(),
             startup: Startup::default(),

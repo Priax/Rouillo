@@ -12,6 +12,7 @@ use aero::widgets::control;
 use shared::api::{Friend, FriendRequest, MatchEntry, Profile, Uuid};
 
 use crate::account::{self, AccountForm, Outcome};
+use crate::dialog::Dialog;
 use crate::history::History;
 use crate::http;
 use crate::nav::Transition;
@@ -24,7 +25,7 @@ use crate::ui::paper::{
     about as about_point, icon_button, modal_frame, panel, panel_button, portrait, round_frame, skew_x, Sheet,
 };
 use crate::ui::widgets::sounds;
-use crate::ui::{Face, Fonts, Gui, Hint, Icon, Rect, Status, Typeset};
+use crate::ui::{Face, Fonts, Gui, Hint, Icon, Rect, Typeset};
 
 /// The banner's bottom edge: it runs from the top of the view, under the header, across the sheet.
 const BANNER_BOTTOM: f32 = 204.0;
@@ -75,7 +76,6 @@ fn load_core(user_id: Uuid, username: String, elo: i32, token: Option<String>) -
         picture_menu: MenuState::Closed,
         enlarged: None,
         profile_slot: Some(profile_slot),
-        replay_status: Status::Empty,
         favorite_slot: None,
     }
 }
@@ -87,11 +87,11 @@ const fn overlaid(core: &ProfileCore) -> bool {
 
 /// Closes what is open over the profile on Escape, or else leaves; Left and Right turn the matches' pages. Returns
 /// where Escape leads.
-fn update_core(tick: &Tick, core: &mut ProfileCore) -> Transition {
+fn update_core(tick: &Tick, core: &mut ProfileCore, dialog: &mut Option<Dialog>) -> Transition {
     core.history.fit(ROWS);
     match http::take(&mut core.favorite_slot) {
         Some(Ok(())) => core.history.fetch(),
-        Some(Err(e)) => core.replay_status = Status::error(e),
+        Some(Err(e)) => *dialog = Some(Dialog::failed("Favori", e)),
         None => {}
     }
     if overlaid(core) {
@@ -129,13 +129,9 @@ enum HistoryClick {
 
 fn act_on_history(state: &mut State, core: &mut ProfileCore, click: Option<HistoryClick>) -> Transition {
     match click {
-        Some(HistoryClick::Replay(id, slot)) => {
-            core.replay_status.clear();
-            crate::replay::open(state, id, slot);
-        }
+        Some(HistoryClick::Replay(id, slot)) => crate::replay::open(state, id, slot),
         Some(HistoryClick::Favorite(id, on)) => {
             if let (Some(auth), None) = (state.auth.as_ref(), &core.favorite_slot) {
-                core.replay_status = Status::Empty;
                 core.favorite_slot = Some(crate::replay::set_favorite(id, on, auth.token.clone()));
             }
         }
@@ -579,7 +575,7 @@ pub fn enter_profile(state: &State) -> Transition {
 pub fn update_profile(tick: &Tick, state: &mut State, p: &mut ProfileData) -> Transition {
     poll_core_profile(&mut p.core);
     p.core.history.poll();
-    profile_edit::poll(p);
+    profile_edit::poll(p, &mut state.dialog);
     p.uploads.poll(state, &mut p.core.info);
 
     if p.edit.is_some() {
@@ -602,7 +598,7 @@ pub fn update_profile(tick: &Tick, state: &mut State, p: &mut ProfileData) -> Tr
             return crate::menu::do_logout(state);
         }
     }
-    update_core(tick, &mut p.core)
+    update_core(tick, &mut p.core, &mut state.dialog)
 }
 
 fn update_account(tick: &Tick, state: &mut State, p: &mut ProfileData) -> Transition {
@@ -619,15 +615,22 @@ fn account_outcome(state: &mut State, p: &mut ProfileData, outcome: Outcome) -> 
         Outcome::Close => p.account = None,
         Outcome::LoggedOut(msg) => {
             let gone = crate::menu::forget_session(state);
-            state.auth_form.status = Status::success(msg);
+            state.dialog = Some(Dialog::done("Compte", msg));
             return gone;
         }
         Outcome::Renamed(name) => {
+            p.account = None;
             p.core.info.username.clone_from(&name);
             if let Some(auth) = state.auth.as_mut() {
                 auth.username = name;
             }
+            state.dialog = Some(Dialog::done("Pseudo", "Votre pseudo a été changé."));
         }
+        Outcome::Done(title, msg) => {
+            p.account = None;
+            state.dialog = Some(Dialog::done(title, msg));
+        }
+        Outcome::Failed(title, msg) => state.dialog = Some(Dialog::failed(title, msg)),
     }
     Transition::Stay
 }
@@ -649,7 +652,7 @@ pub fn show_profile(ui: &mut Ui<'_>, gui: &mut Gui, state: &mut State, p: &mut P
         Layer::Body => {
             id = identity(ui, sheet, (&p.core, Some(p.uploads.busy())), &pics, false);
             click = matches(ui, &mut p.core, true);
-            status_line(ui, p.uploads.status.shown_on_paper().or(p.core.replay_status.shown_on_paper()));
+            status_line(ui, p.uploads.status.shown_on_paper());
         }
         Layer::Over if window => ui.modal(|ui| {
             if p.core.enlarged.is_some() {
@@ -706,7 +709,6 @@ pub fn enter_other_profile(
         load_failed: false,
         friendship,
         friend_slot: None,
-        friend_status: Status::Empty,
     })))
 }
 
@@ -716,16 +718,16 @@ fn poll_friendship_check(p: &mut OtherProfileData) {
     }
 }
 
-fn poll_friend(p: &mut OtherProfileData) {
+fn poll_friend(p: &mut OtherProfileData, dialog: &mut Option<Dialog>) {
     let Some(result) = http::take(&mut p.friend_slot) else {
         return;
     };
     match result {
         Ok(()) => {
-            p.friend_status = Status::success("Demande envoyée !");
+            *dialog = Some(Dialog::done("Ami", format!("Demande d'ami envoyée à {}.", p.core.info.username)));
             p.friendship = FriendshipStatus::RequestSent;
         }
-        Err(msg) => p.friend_status = Status::error(msg),
+        Err(msg) => *dialog = Some(Dialog::failed("Ami", msg)),
     }
 }
 
@@ -737,11 +739,10 @@ fn add_friend(state: &State, p: &mut OtherProfileData) {
     let token = state.auth.as_ref().map(|a| a.token.clone());
     let slot = http::post_json(http::api_url("friends"), &FriendRequest { user_id: p.core.user_id }, token);
     p.friend_slot = Some(slot.done());
-    p.friend_status.clear();
 }
 
 /// What comes back and the keys: A asks them as a friend. The clicks are in [`show_other_profile`].
-pub fn update_other_profile(tick: &Tick, state: &State, p: &mut OtherProfileData) -> Transition {
+pub fn update_other_profile(tick: &Tick, state: &mut State, p: &mut OtherProfileData) -> Transition {
     poll_friendship_check(p);
     match poll_core_profile(&mut p.core) {
         Some(ProfileLoad::HttpError) => {
@@ -755,11 +756,11 @@ pub fn update_other_profile(tick: &Tick, state: &State, p: &mut OtherProfileData
         _ => {}
     }
     p.core.history.poll();
-    poll_friend(p);
+    poll_friend(p, &mut state.dialog);
     if !overlaid(&p.core) && tick.pressed(KeyCode::KeyA) && can_add(p) {
         add_friend(state, p);
     }
-    update_core(tick, &mut p.core)
+    update_core(tick, &mut p.core, &mut state.dialog)
 }
 
 fn can_add(p: &OtherProfileData) -> bool {
@@ -774,7 +775,6 @@ pub fn show_other_profile(ui: &mut Ui<'_>, gui: &mut Gui, state: &mut State, p: 
         hints.push(Hint { key: "A", label: "Ajouter en ami", square: true });
     }
     let said = match p.friendship {
-        _ if p.friend_status.shown_on_paper().is_some() => None,
         FriendshipStatus::Friends => Some(("Vous êtes amis.", paper::INK_2)),
         FriendshipStatus::RequestSent => Some(("Demande d'ami envoyée.", paper::INK_2)),
         FriendshipStatus::RequestReceived => {
@@ -788,8 +788,7 @@ pub fn show_other_profile(ui: &mut Ui<'_>, gui: &mut Gui, state: &mut State, p: 
         Layer::Body => {
             id = identity(ui, sheet, (&p.core, None), &pics, p.load_failed);
             click = matches(ui, &mut p.core, false);
-            let status = p.friend_status.shown_on_paper().or(p.core.replay_status.shown_on_paper()).or(said);
-            status_line(ui, status);
+            status_line(ui, said);
         }
         Layer::Over if p.core.enlarged.is_some() => ui.modal(|ui| enlarged(ui, sheet, &mut p.core, &pics)),
         Layer::Over if p.core.about_open => {

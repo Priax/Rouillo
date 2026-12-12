@@ -7,6 +7,7 @@ use aero::menu::Entry;
 use aero::ui::Ui;
 use shared::api::{Account, Profile};
 
+use crate::dialog::Dialog;
 use crate::http::{self, Json};
 use crate::picker::{self, Picked};
 use crate::state::State;
@@ -83,10 +84,17 @@ pub struct Uploads {
     sending: Option<Json<Account>>,
     /// What to say once the request went through.
     done: &'static str,
+    /// The picture being sent or removed.
+    picture: Option<Picture>,
+    /// The request on its way.
     pub status: Status,
 }
 
 impl Uploads {
+    fn title(&self) -> &'static str {
+        self.picture.map_or("Image", Picture::name)
+    }
+
     pub fn busy(&self) -> bool {
         self.picking.is_some() || self.sending.is_some()
     }
@@ -99,6 +107,7 @@ impl Uploads {
     pub fn remove(&mut self, picture: Picture, token: Option<String>) {
         self.sending = Some(http::delete(http::api_url(picture.path()), token).json());
         self.done = "Image retirée.";
+        self.picture = Some(picture);
         self.status = Status::info("Suppression de l'image…");
     }
 
@@ -110,11 +119,12 @@ impl Uploads {
                     let token = state.auth.as_ref().map(|a| a.token.clone());
                     self.sending = Some(http::put_bytes(http::api_url(picture.path()), bytes, token).json());
                     self.done = "Image mise à jour.";
+                    self.picture = Some(picture);
                     self.status = Status::info("Envoi de l'image…");
                     self.picking = None;
                 }
                 Some(Picked::Failed(msg)) => {
-                    self.status = Status::error(msg);
+                    state.dialog = Some(Dialog::failed(picture.name(), msg));
                     self.picking = None;
                 }
                 Some(Picked::Cancelled) => self.picking = None,
@@ -128,9 +138,13 @@ impl Uploads {
                 if let Some(auth) = state.auth.as_mut() {
                     auth.avatar_url = urls.avatar_url;
                 }
-                self.status = Status::success(self.done);
+                self.status.clear();
+                state.dialog = Some(Dialog::done(self.title(), self.done));
             }
-            Some(Err(msg)) => self.status = Status::error(msg),
+            Some(Err(msg)) => {
+                self.status.clear();
+                state.dialog = Some(Dialog::failed(self.title(), msg));
+            }
             None => {}
         }
     }
