@@ -11,8 +11,10 @@ const ICON_THICKNESS: f32 = 0.09;
 pub enum Icon {
     Minus,
     Plus,
+    First,
     Previous,
     Next,
+    Last,
     Play,
     Pause,
     Star,
@@ -41,9 +43,16 @@ pub(super) fn paint_icon(draw: &mut Draw, icon: Icon, (cx, cy): (f32, f32), size
             bar(draw, cx, long, thick);
             bar(draw, cx, thick, long);
         }
-        Icon::Previous | Icon::Next => {
-            let dir = if icon == Icon::Next { 1.0 } else { -1.0 };
-            chevron(draw, (cx, cy), (dir, 0.0));
+        Icon::Previous | Icon::Next | Icon::First | Icon::Last => {
+            let dir = if matches!(icon, Icon::Next | Icon::Last) { 1.0 } else { -1.0 };
+            let edge = matches!(icon, Icon::First | Icon::Last);
+            let tip = dir * half / 2.0;
+            let to_bar = if edge { tip + 2.0 * thick * dir } else { 0.0 };
+            let x = if edge { cx - (to_bar - tip) / 2.0 } else { cx };
+            chevron(draw, (x, cy), (dir, 0.0));
+            if edge {
+                bar(draw, x + to_bar, thick, long);
+            }
         }
         Icon::Play => {
             let left = cx - half * 0.7;

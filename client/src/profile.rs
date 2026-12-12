@@ -107,7 +107,9 @@ fn update_core(tick: &Tick, core: &mut ProfileCore) -> Transition {
         }
         return Transition::Stay;
     }
-    for (key, by) in [(KeyCode::ArrowLeft, -1), (KeyCode::ArrowRight, 1)] {
+    for (key, by) in
+        [(KeyCode::ArrowLeft, -1), (KeyCode::ArrowRight, 1), (KeyCode::Home, isize::MIN), (KeyCode::End, isize::MAX)]
+    {
         if tick.pressed(key) {
             core.history.turn(by, core.info.total_matches);
         }
@@ -366,13 +368,21 @@ fn matches(ui: &mut Ui<'_>, core: &mut ProfileCore, own: bool) -> Option<History
     let mut click = None;
     if pages > 1 {
         let page = core.history.page();
-        let next =
-            Rect::new(MATCHES.right() - 18.0 - PAGE_BUTTON, title_y - PAGE_BUTTON / 2.0, PAGE_BUTTON, PAGE_BUTTON);
-        let prev = Rect::new(next.x() - 8.0 - PAGE_BUTTON, next.y(), PAGE_BUTTON, PAGE_BUTTON);
+        let at = |k: f32| {
+            let x = MATCHES.right() - 18.0 - PAGE_BUTTON - k * (PAGE_BUTTON + 8.0);
+            Rect::new(x, title_y - PAGE_BUTTON / 2.0, PAGE_BUTTON, PAGE_BUTTON)
+        };
+        let (first, prev, next, last) = (at(3.0), at(2.0), at(1.0), at(0.0));
         let text = format!("Page {} sur {pages}", page + 1);
         let fonts = &mut ui.cx.fonts;
-        fonts.write(ui.draw, Face::Text, &text).right(prev.x() - 12.0, title_y).size(18.0).color(paper::INK_2);
-        for (rect, by, glyph) in [(prev, -1, Icon::Previous), (next, 1, Icon::Next)] {
+        fonts.write(ui.draw, Face::Text, &text).right(first.x() - 12.0, title_y).size(18.0).color(paper::INK_2);
+        let turns = [
+            (first, isize::MIN, Icon::First),
+            (prev, -1, Icon::Previous),
+            (next, 1, Icon::Next),
+            (last, isize::MAX, Icon::Last),
+        ];
+        for (rect, by, glyph) in turns {
             let can = if by < 0 { page > 0 } else { page + 1 < pages };
             if icon_button(ui, ("page", by), rect, (glyph, 30.0, paper::INK), can) {
                 core.history.turn(by, total);
