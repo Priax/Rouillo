@@ -5,8 +5,7 @@ pub const VISIBLE_ROW_OFFSET: usize = 1;
 pub const SPAWN_COL: usize = 2;
 
 // Timings follow Puyo Puyo Tsu, as measured by Puyo Nexus
-// (puyonexus.com/wiki/Puyo_Puyo_Tsu/Frame_Data_Tables). The simulation runs
-// at 60 Hz, so one tick is one of Tsu's frames.
+// (puyonexus.com/wiki/Puyo_Puyo_Tsu/Frame_Data_Tables)
 
 pub const CELL_UNITS: u32 = 0x10000;
 pub const HALF_CELL_UNITS: u32 = CELL_UNITS / 2;
