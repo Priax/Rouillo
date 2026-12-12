@@ -166,7 +166,7 @@ impl Stage {
 
     pub fn waiting_dots(&self, cx: &mut Cx) -> String {
         redraw_after(cx, DOT_STEP - self.clock.rem_euclid(DOT_STEP));
-        ".".repeat(1 + (self.clock / DOT_STEP) as usize % 3)
+        ".".repeat((self.clock / DOT_STEP) as usize % 4)
     }
 
     pub fn time(&self) -> f64 {
