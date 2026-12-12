@@ -56,7 +56,7 @@ impl MenuItem {
 /// What a menu does with the keys and the gamepad; its clicks are in [`show_menu`].
 pub fn update_menu(tick: &Tick, state: &mut State, play: bool) -> Transition {
     if play && tick.back() {
-        return Transition::To(Screen::Menu);
+        return choose(MenuItem::Back, state);
     }
     if !play && tick.pressed(KeyCode::F1) {
         return crate::help::enter();
@@ -102,6 +102,8 @@ fn choose(item: MenuItem, state: &mut State) -> Transition {
         MenuItem::Settings => Transition::To(Screen::Settings),
         MenuItem::Logout => do_logout(state),
         MenuItem::Back => {
+            state.net.pending_puyo99 = false;
+            state.net.joining_puyo99 = false;
             state.notice.clear();
             Transition::To(Screen::Menu)
         }
@@ -255,12 +257,13 @@ fn account_corner(ui: &mut aero::ui::Ui<'_>, gui: &mut Gui, state: &State) -> bo
     clicked
 }
 
-/// Asks a seat in the Puyo 99 lobby once the link opens, which
-/// `start_play` opens anew; the lobby comes as any room's does, the room
-/// list showing in the meantime.
+/// Asks a seat in the Puyo 99 lobby once the link opens anew; the play menu stays until the lobby comes.
 fn start_puyo99(state: &mut State) -> Transition {
     state.net.pending_puyo99 = true;
-    start_play(state)
+    state.net.joining_puyo99 = true;
+    state.net.conn.connect(crate::connection::now_secs());
+    state.notice = Status::info("Connexion à Puyo 99…");
+    Transition::Stay
 }
 
 fn start_play(state: &mut State) -> Transition {

@@ -103,7 +103,7 @@ fn status(info: &LobbyInfo, maintenance: bool, bots_in: Option<f64>) -> (String,
         let text = counting.unwrap_or_else(|| match bots_in.filter(|&secs| secs > 0.0) {
             Some(secs) => {
                 let secs = secs.ceil() as u32;
-                format!("En attente des 99 joueurs. Des CPU prennent les places dans {}:{:02}.", secs / 60, secs % 60)
+                format!("En attente des 99 joueurs: {}:{:02}.", secs / 60, secs % 60)
             }
             None => "En attente des 99 joueurs…".into(),
         });

@@ -16,7 +16,7 @@ pub fn keep_linked(net: &mut Network, signed_in: bool, screen: &Screen) {
     if wanted && net.conn.is_offline() && now >= net.next_link_at {
         net.conn.connect(now);
     }
-    if !signed_in && !screen.needs_connection() && !net.conn.is_offline() {
+    if !signed_in && !screen.needs_connection() && !net.joining_puyo99 && !net.conn.is_offline() {
         net.conn.disconnect();
     }
     let on = matches!(screen, Screen::RoomBrowser | Screen::JoinById);
@@ -39,7 +39,7 @@ pub fn handle_server_messages(state: &mut State, nav: &mut Nav) {
             }
             ConnEvent::GaveUp => {
                 state.net.next_link_at = now + LINK_PAUSE_SECS;
-                if nav.current().needs_connection() {
+                if nav.current().needs_connection() || state.net.joining_puyo99 {
                     reset_to_menu(state, nav, Status::error("Connexion au serveur perdue."));
                 }
             }
@@ -48,7 +48,7 @@ pub fn handle_server_messages(state: &mut State, nav: &mut Nav) {
                 state.net.too_old = true;
                 #[cfg(not(target_arch = "wasm32"))]
                 crate::updater::check();
-                if nav.current().needs_connection() {
+                if nav.current().needs_connection() || state.net.joining_puyo99 {
                     reset_to_menu(state, nav, Status::Empty);
                 }
             }
@@ -90,6 +90,7 @@ fn on_opened(state: &mut State, nav: &Nav, recovered: bool) {
 }
 
 fn reset_to_menu(state: &mut State, nav: &mut Nav, notice: Status) {
+    state.net.joining_puyo99 = false;
     state.room = None;
     state.rooms.clear();
     nav.apply(Transition::To(Screen::Menu));
@@ -262,6 +263,9 @@ fn enter_lobby(state: &mut State, nav: &mut Nav, info: shared::LobbyInfo) {
         state.ranked.stop();
     }
     nav.apply(Transition::To(screen));
+    if std::mem::take(&mut state.net.joining_puyo99) {
+        state.notice.clear();
+    }
 
     match state.room.as_mut().filter(|r| r.info.id == info.id) {
         Some(room) => {

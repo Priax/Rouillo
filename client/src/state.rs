@@ -676,6 +676,8 @@ pub struct Network {
     pub pending_watch: Option<Uuid>,
     /// A seat in the Puyo 99 lobby, asked once the link opens.
     pub pending_puyo99: bool,
+    /// A seat in the Puyo 99 lobby was asked and its lobby has not come yet: the link stays up on the play menu.
+    pub joining_puyo99: bool,
     /// A room of the player's own, asked once the link opens.
     pub pending_create: bool,
     /// The time before which no background connection is tried.
@@ -742,6 +744,7 @@ impl State {
                 pending_join: None,
                 pending_watch: None,
                 pending_puyo99: false,
+                joining_puyo99: false,
                 pending_create: false,
                 next_link_at: 0.0,
                 rooms_listed: true,

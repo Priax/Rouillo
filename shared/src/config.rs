@@ -66,7 +66,7 @@ pub const QUEUE_COOLDOWN_SECS: u32 = 60;
 /// The seats of a Puyo 99 game.
 pub const PUYO99_PLAYERS: u8 = 99;
 /// How long a Puyo 99 lobby waits for people before CPUs take the seats left.
-pub const PUYO99_WAIT_SECS: u32 = 300;
+pub const PUYO99_WAIT_SECS: u32 = 60;
 
 pub const SERVER_PORT: u16 = 8080;
 pub const CHANNEL_CAPACITY: usize = 256;
