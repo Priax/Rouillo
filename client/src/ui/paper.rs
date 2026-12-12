@@ -71,19 +71,17 @@ pub fn about(origin: Vec2, transform: Affine2) -> Affine2 {
     Affine2::from_translation(origin) * transform * Affine2::from_translation(-origin)
 }
 
-/// Returns `true` if `p` is inside the convex polygon `corners`, whichever way they turn.
-fn inside(corners: &[Vec2], p: Vec2) -> bool {
-    let sides = corners.iter().zip(corners.iter().cycle().skip(1)).map(|(&a, &b)| (b - a).perp_dot(p - a));
-    let (mut left, mut right) = (false, false);
-    for side in sides {
-        left |= side > 0.0;
-        right |= side < 0.0;
-    }
-    !(left && right)
+/// Returns `true` if `p` is inside the convex polygon `corners` and at least `margin` from its sides, whichever way
+/// they turn.
+fn inside(corners: &[Vec2], p: Vec2, margin: f32) -> bool {
+    let sides =
+        corners.iter().zip(corners.iter().cycle().skip(1)).map(|(&a, &b)| (b - a).perp_dot(p - a) / a.distance(b));
+    let (low, high) = sides.fold((f32::MAX, f32::MIN), |(low, high), d| (low.min(d), high.max(d)));
+    low >= margin || high <= -margin
 }
 
 /// Draws the halftone over the convex polygon `corners`: white dots on a grid starting at `origin`, kept where their
-/// center is inside.
+/// whole disc is inside.
 pub fn halftone(draw: &mut Draw, corners: &[Vec2], origin: Vec2) {
     halftone_alpha(draw, corners, origin, 0.22);
 }
@@ -98,7 +96,7 @@ pub fn halftone_alpha(draw: &mut Draw, corners: &[Vec2], origin: Vec2, alpha: f3
     while y < max.y {
         let mut x = start.x;
         while x < max.x {
-            if inside(corners, vec2(x, y)) {
+            if inside(corners, vec2(x, y), DOT) {
                 draw.circle(vec2(x, y), DOT).color(white);
             }
             x += DOT_STEP;
@@ -227,7 +225,8 @@ impl Sheet {
         let draw = &mut *ui.draw;
         draw.rect(moved(rect, Vec2::splat(shadow))).radius(8.0).color(paper::INK);
         draw.rect(rect).radius(8.0).color(paper::BLUE_LIGHT);
-        halftone_alpha(draw, &rect.corners(), rect.min, 0.35);
+        let face = Rect { min: rect.min + 4.0, max: rect.max - 4.0 };
+        halftone_alpha(draw, &face.corners(), rect.min, 0.35);
         let edge = crate::theme::mix(Color::WHITE, paper::ACCENT, raised);
         draw.rect(Rect { min: rect.min + 1.5, max: rect.max - 1.5 }).radius(6.5).stroke(edge, 3.0);
         let icon = rect.min + 3.0;
@@ -396,7 +395,8 @@ fn plate_button(
         if primary {
             let skew = if slant { SLANT } else { 0.0 };
             draw.push_transform(about(rect.center(), skew_x(skew.to_radians())));
-            halftone_alpha(draw, &rect.corners(), rect.min, 0.35);
+            let face = Rect { min: rect.min + 3.0, max: rect.max - 3.0 };
+            halftone_alpha(draw, &face.corners(), rect.min, 0.35);
             draw.pop_transform();
         }
         let edge = mix_color(paper::INK, paper::ACCENT, raised);
@@ -611,6 +611,19 @@ pub fn close_icon(draw: &mut Draw, center: Vec2) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_point_is_inside_only_far_enough_from_every_side_whichever_way_they_turn() {
+        let square = Rect::new(0.0, 0.0, 10.0, 10.0).corners();
+        let mut reversed = square;
+        reversed.reverse();
+        for corners in [square, reversed] {
+            assert!(inside(&corners, vec2(5.0, 5.0), DOT));
+            assert!(!inside(&corners, vec2(1.0, 5.0), DOT), "its dot would cross the left side");
+            assert!(inside(&corners, vec2(1.0, 5.0), 0.0));
+            assert!(!inside(&corners, vec2(-1.0, 5.0), 0.0));
+        }
+    }
 
     #[test]
     fn easing_starts_at_zero_ends_at_one_and_can_overshoot() {
