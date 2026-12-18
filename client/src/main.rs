@@ -324,8 +324,8 @@ fn update(cx: &mut Cx, root: &mut Root) {
     let transition = match nav.current_mut() {
         Screen::Title => title::update_title(tick, state),
         Screen::Auth => login::update_auth(state),
-        Screen::Menu => menu::update_menu(tick, state, false),
-        Screen::PlayMenu => menu::update_menu(tick, state, true),
+        Screen::Menu => menu::update_menu(tick, state, gui, false),
+        Screen::PlayMenu => menu::update_menu(tick, state, gui, true),
         Screen::Settings => settings::update(tick, state),
         Screen::RoomBrowser => rooms::update_browser(tick, state),
         Screen::MultiChoice => menu::update_multi(tick, state, false),

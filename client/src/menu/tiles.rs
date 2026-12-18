@@ -11,6 +11,7 @@ use super::MenuItem;
 use crate::sprites::{self, Mood, Puyo};
 use crate::theme::mix;
 use crate::theme::paper::{self, Hue};
+use crate::tick::Tick;
 use crate::ui::paper::{about, ease, halftone};
 use crate::ui::{Face, Fonts, Gui, Hint, Rect, Sheet, Typeset};
 
@@ -32,6 +33,24 @@ pub struct Tiles {
     lean: [f32; 5],
     /// The clock at the last frame shown.
     seen: Option<f64>,
+    /// The arrow pressed in the last update, which the next frame shown moves the focus with.
+    arrow: Option<Vec2>,
+}
+
+impl Tiles {
+    /// Keeps the arrow pressed this frame, for [`show`] to move the focus among the tiles. Input is read in the
+    /// update: Aero clears this frame's presses before drawing.
+    pub fn read_arrows(&mut self, tick: &Tick) {
+        let arrows = [
+            (KeyCode::ArrowLeft, -Vec2::X),
+            (KeyCode::ArrowRight, Vec2::X),
+            (KeyCode::ArrowUp, -Vec2::Y),
+            (KeyCode::ArrowDown, Vec2::Y),
+        ];
+        if let Some((_, dir)) = arrows.into_iter().find(|&(key, _)| tick.pressed(key)) {
+            self.arrow = Some(dir);
+        }
+    }
 }
 
 /// One tile: where it is, the corners cut off its box, its colors, and what it holds.
@@ -247,20 +266,12 @@ pub fn show(
         ui.focus(ids[state.selected]);
     }
     state.seen = Some(now);
-    let arrows = [
-        (KeyCode::ArrowLeft, -Vec2::X),
-        (KeyCode::ArrowRight, Vec2::X),
-        (KeyCode::ArrowUp, -Vec2::Y),
-        (KeyCode::ArrowDown, Vec2::Y),
-    ];
-    for (key, dir) in arrows {
-        if ui.cx.input.was_pressed(key) {
-            if !ids.iter().any(|&id| ui.is_focused(id)) {
-                ui.focus(ids[state.selected]);
-            }
-            let window = ui.draw.window();
-            ui.cx.move_focus(window, dir);
+    if let Some(dir) = state.arrow.take() {
+        if !ids.iter().any(|&id| ui.is_focused(id)) {
+            ui.focus(ids[state.selected]);
         }
+        let window = ui.draw.window();
+        ui.cx.move_focus(window, dir);
     }
 
     let mut chosen = None;

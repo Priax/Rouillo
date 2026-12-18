@@ -54,7 +54,8 @@ impl MenuItem {
 }
 
 /// What a menu does with the keys and the gamepad; its clicks are in [`show_menu`].
-pub fn update_menu(tick: &Tick, state: &mut State, play: bool) -> Transition {
+pub fn update_menu(tick: &Tick, state: &mut State, gui: &mut Gui, play: bool) -> Transition {
+    if play { &mut gui.play_tiles } else { &mut gui.tiles }.read_arrows(tick);
     if play && tick.back() {
         return choose(MenuItem::Back, state);
     }
