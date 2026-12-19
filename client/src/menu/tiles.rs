@@ -263,12 +263,12 @@ pub fn show(
     let ids: Vec<_> = tiles.iter().map(|t| ui.id(("tile", t.item.label()))).collect();
     if state.seen.is_none_or(|seen| now - seen > 0.25) {
         state.selected = state.selected.min(tiles.len() - 1);
-        ui.focus(ids[state.selected]);
+        ui.focus().set(ids[state.selected]);
     }
     state.seen = Some(now);
     if let Some(dir) = state.arrow.take() {
-        if !ids.iter().any(|&id| ui.is_focused(id)) {
-            ui.focus(ids[state.selected]);
+        if !ids.iter().any(|&id| ui.focus().is(id)) {
+            ui.focus().set(ids[state.selected]);
         }
         let window = ui.draw.window();
         ui.cx.move_focus(window, dir);
@@ -286,7 +286,7 @@ pub fn show(
         .collect();
     for (i, response) in responses.iter().enumerate() {
         if response.entered {
-            ui.focus(response.id);
+            ui.focus().set(response.id);
         }
         if response.focused || response.entered {
             selected = i;

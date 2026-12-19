@@ -56,7 +56,7 @@ impl Chat {
     fn show_field(&mut self, ui: &mut aero::ui::Ui<'_>, area: Rect, placeholder: &str) -> Option<String> {
         match self.focus.take() {
             Some(true) => widgets::focus_field(ui, FIELD),
-            Some(false) if ui.is_focused(ui.id(FIELD)) => ui.blur(),
+            Some(false) if focused_on_field(ui) => ui.focus().clear(),
             _ => {}
         }
         let field = widgets::field().label("Message").placeholder(placeholder).max_chars(MAX_CHAT_CHARS);
@@ -124,7 +124,7 @@ impl Chat {
         }
         match self.focus.take() {
             Some(true) => widgets::focus_field(ui, FIELD),
-            Some(false) if ui.is_focused(ui.id(FIELD)) => ui.blur(),
+            Some(false) if focused_on_field(ui) => ui.focus().clear(),
             _ => {}
         }
         let field = widgets::field().label("Message").placeholder("Écrire un message…").max_chars(MAX_CHAT_CHARS);
@@ -149,8 +149,8 @@ impl Chat {
         let mut pal = gui.stage.palette();
         (pal.text, pal.text_dim, pal.text_muted) = (theme::paper::INK, theme::paper::INK_2, theme::paper::INK_3);
         if !self.open {
-            if ui.is_focused(ui.id(FIELD)) {
-                ui.blur();
+            if focused_on_field(ui) {
+                ui.focus().clear();
             }
             self.draw_lines(ui, &pal, area, true);
             if let Some(hint) = hint {
@@ -191,7 +191,7 @@ impl Chat {
         let said = self.show_field(ui, area, if fits { KEYS } else { "Message…" });
         if said.is_some() {
             self.open = false;
-            ui.blur();
+            ui.focus().clear();
         }
         said
     }
@@ -199,6 +199,12 @@ impl Chat {
 
 fn input_rect(area: Rect) -> Rect {
     area.inset([0.0, PAD / 2.0, PAD / 2.0, PAD / 2.0]).bottom_strip(INPUT_H)
+}
+
+/// Returns `true` if the chat's field has the focus.
+fn focused_on_field(ui: &mut aero::ui::Ui<'_>) -> bool {
+    let field = ui.id(FIELD);
+    ui.focus().is(field)
 }
 
 #[cfg(test)]

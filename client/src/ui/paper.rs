@@ -516,7 +516,8 @@ pub fn field(
     text: &mut String,
 ) -> EditResponse {
     const SIZE: f32 = 22.0;
-    let focused = ui.is_focused(ui.id(key));
+    let id = ui.id(key);
+    let focused = ui.focus().is(id);
     let draw = &mut *ui.draw;
     if focused {
         draw.rect(Rect { min: rect.min - 3.0, max: rect.max + 3.0 }).color(paper::ACCENT);

@@ -88,9 +88,11 @@ fn draw(ui: &mut Ui<'_>, sheet: &Sheet, dialog: &Dialog) -> Option<Answer> {
         }
         right = rect.x() - 12.0;
     }
-    if !buttons.iter().any(|b| ui.is_focused(ui.id(b.0))) {
+    let focused = ui.focus().id();
+    if !buttons.iter().any(|b| focused == Some(ui.id(b.0))) {
         if let Some(main) = buttons.last() {
-            ui.focus(ui.id(main.0));
+            let main = ui.id(main.0);
+            ui.focus().set(main);
         }
     }
     ui.draw.pop_transform();

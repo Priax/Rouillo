@@ -140,7 +140,7 @@ impl BindingsPanel {
         if let Some(cell) = clicked.filter(|_| !self.capturing()) {
             self.capture = Some(cell);
             // The key that answers must reach the capture, not the button it was asked from.
-            ui.blur();
+            ui.focus().clear();
         }
     }
 }

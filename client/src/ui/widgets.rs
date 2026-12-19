@@ -38,6 +38,6 @@ pub fn fits_field(fonts: &mut super::Fonts, rect: Rect, text: &str) -> bool {
 /// Gives the field `key` the keyboard, without what was pressed this frame: the Enter that opened it types nothing.
 pub fn focus_field(ui: &mut Ui<'_>, key: impl std::hash::Hash) {
     let id = ui.id(key);
-    ui.focus(id);
+    ui.focus().set(id);
     let _ = ui.take_keyboard(id);
 }

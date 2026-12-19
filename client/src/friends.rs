@@ -343,7 +343,8 @@ fn search_bar(ui: &mut Ui<'_>, f: &mut FriendsData) -> bool {
         .max_chars(36)
         .accepts(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | ' '));
     let typed = crate::ui::paper::field(ui, "search", SEARCH, field, &mut f.search_input);
-    f.typing = ui.is_focused(ui.id("search"));
+    let search = ui.id("search");
+    f.typing = ui.focus().is(search);
     let label = if searching { "Recherche…" } else { "Rechercher" };
     panel_button(ui, "search button", SEARCH_BUTTON, label, (true, !searching)) || typed.submitted
 }
