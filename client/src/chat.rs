@@ -6,7 +6,7 @@ use shared::MAX_CHAT_CHARS;
 use crate::connection::now_secs;
 use crate::theme;
 use crate::theme::Palette;
-use crate::ui::{widgets, Face, Gui, Rect, Typeset};
+use crate::ui::{paper, widgets, Face, Gui, Rect, Typeset};
 
 const KEPT: usize = 50;
 const LINE_H: f32 = 20.0;
@@ -16,7 +16,12 @@ const FADE_AFTER: f64 = 8.0;
 const FADE_FOR: f64 = 2.0;
 
 struct Line {
+    /// Its number since the chat opened, which keeps its selection while older lines go.
+    number: u64,
+    /// The sender's name, a colon and a space, then the message.
     text: String,
+    /// The length of the sender's part of `text`.
+    name_len: usize,
     spectator: bool,
     at: f64,
 }
@@ -24,6 +29,7 @@ struct Line {
 #[derive(Default)]
 pub struct Chat {
     lines: VecDeque<Line>,
+    pushed: u64,
     pub input: String,
     /// In a game, whether the field is open, with the keyboard.
     pub open: bool,
@@ -39,7 +45,10 @@ impl Chat {
         if self.lines.len() == KEPT {
             self.lines.pop_front();
         }
-        self.lines.push_back(Line { text: format!("{from}: {text}"), spectator, at: now_secs() });
+        self.pushed += 1;
+        let text = format!("{from}: {text}");
+        let line = Line { number: self.pushed, text, name_len: from.len() + 2, spectator, at: now_secs() };
+        self.lines.push_back(line);
     }
 
     /// The field takes the keyboard at its next frame.
@@ -110,17 +119,21 @@ impl Chat {
     pub fn show_paper(&mut self, ui: &mut aero::ui::Ui<'_>, area: Rect) -> Option<String> {
         const SIZE: f32 = 18.0;
         let field_rect = area.bottom_strip(INPUT_H);
-        let mut y = field_rect.y() - 8.0 - LINE_H / 2.0;
-        'lines: for line in self.lines.iter().rev() {
+        let mut bottom = field_rect.y() - 8.0;
+        for line in self.lines.iter().rev() {
             let color = if line.spectator { theme::paper::INK_3 } else { theme::paper::INK };
-            let rows = ui.cx.fonts.wrap(Face::Text, &line.text, SIZE, area.w());
-            for row in rows.iter().rev() {
-                if y - LINE_H / 2.0 < area.y() {
-                    break 'lines;
-                }
-                ui.cx.fonts.write(ui.draw, Face::Text, row).left(area.x(), y).size(SIZE).color(color);
-                y -= LINE_H;
+            // The name is drawn apart so that a selection copies only the message.
+            let (name, message) = line.text.split_at(line.name_len);
+            let indent = ui.cx.fonts.width(Face::Text, name, SIZE);
+            let style = paper::reading(SIZE, LINE_H, area.w(), color).indent(indent);
+            let height = ui.text().measure(message, &style).y;
+            if bottom - height < area.y() {
+                break;
             }
+            bottom -= height;
+            ui.cx.fonts.write(ui.draw, Face::Text, name).left(area.x(), bottom + LINE_H / 2.0).size(SIZE).color(color);
+            let rect = Rect::new(area.x(), bottom, area.w(), height);
+            paper::read_only(ui, ("chat line", line.number), rect, style, message);
         }
         match self.focus.take() {
             Some(true) => widgets::focus_field(ui, FIELD),

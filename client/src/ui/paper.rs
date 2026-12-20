@@ -3,6 +3,7 @@ use aero::edit::{EditResponse, TextField};
 use aero::geom::{Color, Gradient};
 use aero::math::{vec2, Affine2, Mat2, Vec2};
 use aero::path::{Cap, Stroke};
+use aero::text::TextStyle;
 use aero::ui::{Role, Ui};
 use aero::widgets::control;
 use shared::PuyoType;
@@ -541,6 +542,24 @@ pub fn field(
         .selection(paper::ACCENT.with_alpha(0.5))
         .placeholder_color(paper::INK_3)
         .show(ui, key, rect, text)
+}
+
+/// Returns the style of text to read: `size` high as [`Fonts::write`] sizes it, lines `line_h` apart, wrapped at
+/// `width`.
+pub fn reading(size: f32, line_h: f32, width: f32, color: Color) -> TextStyle<'static> {
+    let style = super::faces().style(Face::Text, size);
+    let line_height = line_h / style.size;
+    style.line_height(line_height).max_width(width).color(color)
+}
+
+/// Shows `text` in `rect`, laid out in `style`, to select and copy; a click on a link opens it.
+pub fn read_only(ui: &mut Ui<'_>, key: impl std::hash::Hash, rect: Rect, style: TextStyle<'_>, text: &str) {
+    TextField::new(style)
+        .multiline(true)
+        .framed(false)
+        .selection(paper::ACCENT.with_alpha(0.5))
+        .links(paper::BLUE.base)
+        .show_read_only(ui, key, rect, text);
 }
 
 fn mix_color(a: Color, b: Color, t: f32) -> Color {

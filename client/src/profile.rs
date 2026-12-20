@@ -22,7 +22,8 @@ use crate::state::{FriendsData, FriendshipStatus, OtherProfileData, ProfileCore,
 use crate::theme::paper;
 use crate::tick::Tick;
 use crate::ui::paper::{
-    about as about_point, icon_button, modal_frame, panel, panel_button, portrait, round_frame, skew_x, Sheet,
+    about as about_point, icon_button, modal_frame, panel, panel_button, portrait, read_only, reading, round_frame,
+    skew_x, Sheet,
 };
 use crate::ui::widgets::sounds;
 use crate::ui::{Face, Fonts, Gui, Hint, Icon, Rect, Typeset};
@@ -502,17 +503,12 @@ fn about(ui: &mut Ui<'_>, sheet: &Sheet, info: &Profile) -> bool {
     let blocks = [("Bio", info.bio.as_deref()), ("Musique préférée", info.favorite_music.as_deref())];
     for (label, text) in blocks {
         let Some(text) = text.filter(|t| !t.is_empty()) else { continue };
-        let fonts = &mut ui.cx.fonts;
-        fonts.write(ui.draw, Face::Rounded, label).left(left, y).size(20.0).color(paper::INK_2);
-        y += 28.0;
-        for line in fonts.wrap(Face::Text, text, 18.0, width) {
-            if y > ABOUT.bottom() - 24.0 {
-                break;
-            }
-            fonts.write(ui.draw, Face::Text, line).left(left, y).size(18.0).color(paper::INK);
-            y += 24.0;
-        }
-        y += 14.0;
+        ui.cx.fonts.write(ui.draw, Face::Rounded, label).left(left, y).size(20.0).color(paper::INK_2);
+        let top = y + 16.0;
+        let style = reading(18.0, 24.0, width, paper::INK);
+        let height = ui.text().measure(text, &style).y.min(ABOUT.bottom() - 12.0 - top).max(0.0);
+        read_only(ui, label, Rect::new(left, top, width, height), style, text);
+        y = top + height + 26.0;
     }
     closed
 }
