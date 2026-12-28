@@ -34,5 +34,10 @@ fn small<T: TryFrom<usize>>(v: usize) -> T {
     T::try_from(v).unwrap_or_else(|_| panic!("{v} is not a grid-sized value"))
 }
 
+/// Returns `e` followed by the errors that caused it, on one line.
+pub fn error_chain(e: &dyn std::error::Error) -> String {
+    std::iter::successors(e.source(), |e| e.source()).fold(e.to_string(), |text, e| format!("{text}: {e}"))
+}
+
 #[cfg(test)]
 mod tests;

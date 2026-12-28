@@ -258,18 +258,18 @@ mod imp {
         };
         let client = match client {
             Ok(client) => client,
-            Err(e) => return e.to_string(),
+            Err(e) => return shared::error_chain(&e),
         };
         let Ok(url) = url.parse::<url::Url>() else {
             return format!("adresse invalide: {url}");
         };
         let session = match client.connect(url).await {
             Ok(session) => session,
-            Err(e) => return e.to_string(),
+            Err(e) => return shared::error_chain(&e),
         };
         let (mut send, recv) = match session.open_bi().await {
             Ok(stream) => stream,
-            Err(e) => return e.to_string(),
+            Err(e) => return shared::error_chain(&e),
         };
         emit(events, Event::Opened);
         let reader = tokio::spawn(read_frames(recv, events.clone()));
@@ -285,17 +285,17 @@ mod imp {
                         None => break "fermée".to_owned(),
                     };
                     if let Err(e) = send.write_all(&shared::frame_header(bytes.len())).await {
-                        break e.to_string();
+                        break shared::error_chain(&e);
                     }
                     if let Err(e) = send.write_all(&bytes).await {
-                        break e.to_string();
+                        break shared::error_chain(&e);
                     }
                 }
                 datagram = session.read_datagram() => match datagram {
                     Ok(bytes) => {
                         emit(events, Event::Message(bytes.to_vec()));
                     }
-                    Err(e) => break e.to_string(),
+                    Err(e) => break shared::error_chain(&e),
                 },
                 _ = session.closed() => break "fermée par le serveur".to_owned(),
             }

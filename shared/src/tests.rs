@@ -529,3 +529,22 @@ fn protocol_changes_bump_the_version() {
         PROTOCOL_VERSION + u32::from(PROTOCOL_DIGEST.0 == PROTOCOL_VERSION),
     );
 }
+
+#[test]
+fn error_chain_names_every_cause() {
+    #[derive(Debug)]
+    struct Outer(std::num::ParseIntError);
+    impl std::fmt::Display for Outer {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("connection error")
+        }
+    }
+    impl std::error::Error for Outer {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            Some(&self.0)
+        }
+    }
+    let cause = "x".parse::<u8>().expect_err("not a number");
+    let text = format!("connection error: {cause}");
+    assert_eq!(error_chain(&Outer(cause)), text);
+}
