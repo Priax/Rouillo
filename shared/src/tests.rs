@@ -263,7 +263,7 @@ fn decode_survives_corrupted_messages() {
         if rng.random_bool(0.2) {
             raw.extend((0..rng.random_range(1..16)).map(|_| rng.random::<u8>()));
         }
-        let bytes = lz4_flex::compress_prepend_size(&raw);
+        let bytes = lz4_flex::block::compress_prepend_size(&raw);
         let _ = decode::<ClientMessage>(&bytes);
         let _ = decode::<ServerMessage>(&bytes);
     }
